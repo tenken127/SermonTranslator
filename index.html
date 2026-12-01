@@ -541,6 +541,39 @@
                 <span id="tts-latency-label" style="font-size: 0.75rem; color: var(--text-secondary);"></span>
               </div>
             </div>
+
+            <!-- Audio Channel & Device Routing (Echo Isolation) -->
+            <div id="audio-routing-panel"
+              style="margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+                <div>
+                  <div style="font-size: 0.9rem; font-weight: 700; color: var(--text-primary);">Audio Channel &amp; Device Routing</div>
+                  <div style="font-size: 0.75rem; color: var(--text-secondary);">Isolate translated audio on a separate output device or stereo channel so it never commingles with the sermon mic input.</div>
+                </div>
+                <button class="btn-copy" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="refreshAudioOutputDevices()">🔄 Refresh Devices</button>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem; align-items: end;">
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label class="form-label" for="audio-output-device-select">Translation Output Device</label>
+                  <select class="form-select" id="audio-output-device-select" onchange="onAudioOutputDeviceChange(this.value)">
+                    <option value="">Default System Output</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label class="form-label" for="audio-output-channel-select">Output Stereo Channel</label>
+                  <select class="form-select" id="audio-output-channel-select" onchange="onAudioOutputChannelChange(this.value)">
+                    <option value="stereo" selected>Stereo (Both Channels)</option>
+                    <option value="left">Left Channel Only (Ch 1)</option>
+                    <option value="right">Right Channel Only (Ch 2)</option>
+                  </select>
+                </div>
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--text-primary); cursor: pointer; padding: 0.55rem 0.75rem; border-radius: var(--radius-sm); background: rgba(255,255,255,0.04); border: 1px solid var(--border-color);">
+                  <input type="checkbox" id="echo-guard-toggle" checked onchange="onEchoGuardChange(this.checked)">
+                  <span>Echo Guard (ignore mic while TTS speaks)</span>
+                </label>
+              </div>
+              <div id="audio-routing-status" style="font-size: 0.73rem; color: var(--text-muted); margin-top: 0.45rem;"></div>
+            </div>
           </div>
 
           <!-- API Keys Configuration Grid -->

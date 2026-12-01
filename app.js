@@ -107,6 +107,11 @@ let isTTSAudioActive = true;
 let isAudienceMuted = true;
 let audienceVolume = 1.0;
 let currentActiveView = 'speaker';
+let selectedAudioSinkId = (typeof localStorage !== 'undefined' && localStorage.getItem('sermon_audio_sink_id')) || '';
+let selectedAudioChannel = (typeof localStorage !== 'undefined' && localStorage.getItem('sermon_audio_channel')) || 'stereo';
+let isEchoGuardEnabled = typeof localStorage === 'undefined' || localStorage.getItem('sermon_echo_guard') !== 'false';
+let lastTTSEndTime = 0;
+let routingAudioCtx = null;
 let currentFontSize = 1.35; // rem
 let currentTheme = 'dark';
 let currentTargetLang = 'en';
@@ -248,6 +253,7 @@ if (typeof document !== 'undefined') {
     } catch (err) {}
     updateAudienceMuteUI();
     loadTranslationContext();
+    initAudioRoutingControls();
 
     // Hydrate Audience View with recent translations if opening or navigating to Audience View
     try {
@@ -306,6 +312,11 @@ function initSpeechRecognition() {
   };
 
   recognition.onresult = (event) => {
+    // Echo Guard: prevent speaker TTS output from feeding back into the mic
+    if (isEchoGuardEnabled && (isPlayingTTS || (Date.now() - lastTTSEndTime < 450))) {
+      return;
+    }
+
     let interimTranscript = '';
     let finalTranscript = '';
 
@@ -1384,8 +1395,123 @@ function pcm16Base64ToWavUrl(base64Pcm, sampleRate = 24000) {
   return URL.createObjectURL(blob);
 }
 
+/* Audio Output Device & Stereo Channel Routing (Echo Isolation) */
+function initAudioRoutingControls() {
+  const channelSelect = document.getElementById('audio-output-channel-select');
+  if (channelSelect) channelSelect.value = selectedAudioChannel;
+
+  const echoToggle = document.getElementById('echo-guard-toggle');
+  if (echoToggle) echoToggle.checked = isEchoGuardEnabled;
+
+  refreshAudioOutputDevices();
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+    navigator.mediaDevices.addEventListener('devicechange', refreshAudioOutputDevices);
+  }
+}
+
+async function refreshAudioOutputDevices() {
+  const select = document.getElementById('audio-output-device-select');
+  const statusEl = document.getElementById('audio-routing-status');
+  if (!select) return;
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+    if (statusEl) statusEl.innerText = 'Device enumeration is unavailable in this browser; using default output.';
+    return;
+  }
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter(d => d.kind === 'audiooutput');
+    const prevValue = selectedAudioSinkId || select.value || '';
+
+    select.innerHTML = '<option value="">Default System Output</option>';
+    outputs.forEach((dev, idx) => {
+      if (!dev.deviceId || dev.deviceId === 'default') return;
+      const opt = document.createElement('option');
+      opt.value = dev.deviceId;
+      opt.textContent = dev.label || `Audio Output ${idx + 1}`;
+      select.appendChild(opt);
+    });
+
+    if ([...select.options].some(o => o.value === prevValue)) {
+      select.value = prevValue;
+    } else {
+      select.value = '';
+    }
+
+    if (statusEl) {
+      const supportsSink = typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.setSinkId === 'function';
+      statusEl.innerText = supportsSink
+        ? `Detected ${outputs.length} audio output device(s). Channel: ${selectedAudioChannel.toUpperCase()}.`
+        : `Output device switching (setSinkId) requires Chrome/Edge; stereo channel panning (${selectedAudioChannel.toUpperCase()}) remains active.`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerText = `Unable to list audio devices: ${err.message}`;
+  }
+}
+
+function onAudioOutputDeviceChange(deviceId) {
+  selectedAudioSinkId = deviceId || '';
+  try { localStorage.setItem('sermon_audio_sink_id', selectedAudioSinkId); } catch (e) {}
+  if (activeAudioElement && typeof activeAudioElement.setSinkId === 'function') {
+    activeAudioElement.setSinkId(selectedAudioSinkId).catch(() => {});
+  }
+  if (routingAudioCtx && typeof routingAudioCtx.setSinkId === 'function') {
+    routingAudioCtx.setSinkId(selectedAudioSinkId).catch(() => {});
+  }
+}
+
+function onAudioOutputChannelChange(channel) {
+  selectedAudioChannel = (channel === 'left' || channel === 'right') ? channel : 'stereo';
+  try { localStorage.setItem('sermon_audio_channel', selectedAudioChannel); } catch (e) {}
+  const statusEl = document.getElementById('audio-routing-status');
+  if (statusEl) {
+    statusEl.innerText = `Output channel set to ${selectedAudioChannel.toUpperCase()}.`;
+  }
+}
+
+function onEchoGuardChange(enabled) {
+  isEchoGuardEnabled = Boolean(enabled);
+  try { localStorage.setItem('sermon_echo_guard', String(isEchoGuardEnabled)); } catch (e) {}
+}
+
+async function routeAudioElement(audio) {
+  if (!audio) return;
+  if (selectedAudioSinkId && typeof audio.setSinkId === 'function') {
+    try {
+      await audio.setSinkId(selectedAudioSinkId);
+    } catch (err) {
+      console.warn('setSinkId failed, using default output:', err);
+    }
+  }
+
+  if (selectedAudioChannel === 'left' || selectedAudioChannel === 'right') {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      try {
+        if (!routingAudioCtx) {
+          routingAudioCtx = new AudioCtx();
+        }
+        if (routingAudioCtx.state === 'suspended') {
+          await routingAudioCtx.resume();
+        }
+        if (selectedAudioSinkId && typeof routingAudioCtx.setSinkId === 'function') {
+          await routingAudioCtx.setSinkId(selectedAudioSinkId);
+        }
+        const source = routingAudioCtx.createMediaElementSource(audio);
+        const panner = routingAudioCtx.createStereoPanner();
+        panner.pan.value = selectedAudioChannel === 'left' ? -1 : 1;
+        source.connect(panner);
+        panner.connect(routingAudioCtx.destination);
+      } catch (err) {
+        console.warn('Stereo channel panning failed, playing stereo:', err);
+      }
+    }
+  }
+}
+
 /* Update TTS Status Badges & Play Audio (awaits completion to prevent audio overlap) */
-function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, audioUrl, fallbackText, fallbackLang) {
+async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, audioUrl, fallbackText, fallbackLang) {
   const badge = document.getElementById('tts-live-badge');
   if (badge) {
     badge.innerText = badgeText;
@@ -1419,15 +1545,19 @@ function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, audioUrl,
     }
 
     // Play via standalone Audio instance and resolve when finished to prevent overlap
+    const audio = new Audio(audioUrl);
+    audio.volume = currentActiveView === 'listener' ? audienceVolume : 1.0;
+    activeAudioElement = audio;
+    await routeAudioElement(audio);
+
     return new Promise((resolve) => {
-      const audio = new Audio(audioUrl);
-      audio.volume = currentActiveView === 'listener' ? audienceVolume : 1.0;
-      activeAudioElement = audio;
       audio.onended = () => {
+        lastTTSEndTime = Date.now();
         if (activeAudioElement === audio) activeAudioElement = null;
         resolve();
       };
       audio.onerror = () => {
+        lastTTSEndTime = Date.now();
         if (activeAudioElement === audio) activeAudioElement = null;
         resolve();
       };
@@ -1629,8 +1759,8 @@ function speakBrowserNativeTTS(text, targetLang, startTime = null) {
 
     utterance.lang = bcp47Lang;
     utterance.volume = currentActiveView === 'listener' ? audienceVolume : 1.0;
-    utterance.onend = () => resolve();
-    utterance.onerror = () => resolve();
+    utterance.onend = () => { lastTTSEndTime = Date.now(); resolve(); };
+    utterance.onerror = () => { lastTTSEndTime = Date.now(); resolve(); };
     window.speechSynthesis.speak(utterance);
 
     if (startTime !== null && selectedVoiceModel === 'browser-native') {
