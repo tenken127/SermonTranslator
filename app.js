@@ -1219,46 +1219,344 @@ function toggleAudienceMute() {
   updateAudienceMuteUI();
 }
 
-/* Append Speech Block to Congregation View (replicates Pastor View Live Sermon Stream) */
-async function appendTranslationToListener(text, lang, originalText = '', timestamp = '', model = '', skipAudio = false) {
-  const container = document.getElementById('listener-stream-box');
-  if (!container) return;
+/* Multi-Audience Member Windows (1 Base + up to 5 Additional) */
+const MAX_EXTRA_AUDIENCE_MEMBERS = 5;
+let audienceLaunchCounter = 0;
+let activeAudienceMemberId = 'base';
+const extraAudienceMembers = new Map();
 
-  const listenerLangSelect = document.getElementById('listener-language-select');
-  const listenerLang = (listenerLangSelect && listenerLangSelect.value) || currentTargetLang || lang || 'en';
-
-  let displayText = text;
-  if (listenerLang && lang && listenerLang !== lang) {
-    displayText = await translateTextWithAI(originalText || text, listenerLang, model || currentTranslationModel);
-  }
-
+function createSpeechBlockElement(ts, mdl, originalText, displayText, fontSizeRem) {
   const modelLabels = {
     'gemini-flash': '✨ Gemini 3.6 / 3.5 Flash AI',
     'deepl-api': '🌐 DeepL API',
     'gpt4o-mini': '🧠 GPT-4o-mini',
     'offline-fast': '⚡ Fast Native'
   };
-  const ts = timestamp || new Date().toLocaleTimeString();
-  const mdl = model || currentTranslationModel;
-
   const block = document.createElement('div');
   block.className = 'speech-block';
+  const fontStyle = fontSizeRem ? `${fontSizeRem}rem` : 'var(--subtitle-font-size, 1.35rem)';
   block.innerHTML = `
     <div class="speech-meta">
       <span class="timestamp">${escapeHtml(ts)}</span>
       <span class="badge-tag" style="font-size: 0.65rem; background: rgba(99, 102, 241, 0.2);">${modelLabels[mdl] || escapeHtml(mdl)}</span>
     </div>
     ${originalText ? `<div class="speech-original">${escapeHtml(originalText)}</div>` : ''}
-    <div class="speech-translation" style="font-size: var(--subtitle-font-size, 1.35rem);">${escapeHtml(displayText)}</div>
+    <div class="speech-translation" style="font-size: ${fontStyle};">${escapeHtml(displayText)}</div>
   `;
+  return block;
+}
 
-  container.appendChild(block);
-  container.scrollTop = container.scrollHeight;
-
-  // Only play audio translation when in Audience View and not muted
-  if (!skipAudio && currentActiveView === 'listener' && isTTSAudioActive && !isAudienceMuted) {
-    enqueueTTS(displayText, listenerLang);
+function updateAddAudienceButtonUI() {
+  const addBtn = document.getElementById('btn-add-audience-member');
+  if (!addBtn) return;
+  const count = extraAudienceMembers.size;
+  if (count >= MAX_EXTRA_AUDIENCE_MEMBERS) {
+    addBtn.disabled = true;
+    addBtn.innerText = `+ Add Audience Member (${count}/${MAX_EXTRA_AUDIENCE_MEMBERS} Max)`;
+  } else {
+    addBtn.disabled = false;
+    addBtn.innerText = `+ Add Audience Member (${count}/${MAX_EXTRA_AUDIENCE_MEMBERS})`;
   }
+}
+
+function selectAudienceMember(memberId) {
+  const targetPage = document.getElementById(`audience-page-${memberId}`);
+  const targetTab = document.getElementById(`audience-tab-${memberId}`);
+  if (!targetPage || !targetTab) return;
+
+  if (activeAudienceMemberId !== memberId) {
+    stopAllTTSPlayback();
+  }
+  activeAudienceMemberId = memberId;
+
+  document.querySelectorAll('#audience-member-tabs .audience-tab-btn').forEach(btn => btn.classList.remove('active'));
+  document.querySelectorAll('.audience-member-page').forEach(pg => pg.classList.remove('active'));
+
+  targetTab.classList.add('active');
+  targetPage.classList.add('active');
+}
+
+function closeAudienceMember(memberId, event) {
+  if (event) event.stopPropagation();
+  if (memberId === 'base' || !extraAudienceMembers.has(memberId)) return;
+
+  if (activeAudienceMemberId === memberId) {
+    stopAllTTSPlayback();
+  }
+
+  extraAudienceMembers.delete(memberId);
+  const tabEl = document.getElementById(`audience-tab-${memberId}`);
+  const pageEl = document.getElementById(`audience-page-${memberId}`);
+  if (tabEl) tabEl.remove();
+  if (pageEl) pageEl.remove();
+
+  if (activeAudienceMemberId === memberId) {
+    selectAudienceMember('base');
+  }
+  updateAddAudienceButtonUI();
+}
+
+function onExtraMemberLangChange(memberId, lang) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member) return;
+  member.lang = lang;
+  const flagEl = document.getElementById(`listener-flag-${memberId}`);
+  if (flagEl) flagEl.innerText = FLAG_MAP[lang] || '🌐';
+}
+
+function onExtraMemberPersonaChange(memberId, persona) {
+  const member = extraAudienceMembers.get(memberId);
+  if (member) member.persona = persona;
+}
+
+function adjustExtraMemberFontSize(memberId, delta) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member) return;
+  member.fontSize = Math.max(0.95, Math.min(2.5, member.fontSize + (delta * 0.12)));
+  const pageEl = document.getElementById(`audience-page-${memberId}`);
+  if (pageEl) {
+    pageEl.style.setProperty('--subtitle-font-size', `${member.fontSize}rem`);
+    pageEl.querySelectorAll('.speech-translation').forEach(el => {
+      el.style.fontSize = `${member.fontSize}rem`;
+    });
+  }
+}
+
+function resetExtraMemberFontSize(memberId) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member) return;
+  member.fontSize = 1.35;
+  const pageEl = document.getElementById(`audience-page-${memberId}`);
+  if (pageEl) {
+    pageEl.style.setProperty('--subtitle-font-size', '1.35rem');
+    pageEl.querySelectorAll('.speech-translation').forEach(el => {
+      el.style.fontSize = '1.35rem';
+    });
+  }
+}
+
+function updateExtraMemberMuteUI(memberId) {
+  const member = extraAudienceMembers.get(memberId);
+  const btn = document.getElementById(`btn-audience-mute-${memberId}`);
+  if (!member || !btn) return;
+  if (member.isMuted) {
+    btn.innerText = '🔇 Audio: OFF';
+    btn.setAttribute('aria-pressed', 'true');
+    btn.style.background = 'rgba(239, 68, 68, 0.18)';
+    btn.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+  } else {
+    btn.innerText = '🔊 Audio: ON';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.style.background = '';
+    btn.style.borderColor = '';
+  }
+}
+
+function toggleExtraMemberMute(memberId) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member) return;
+  member.isMuted = !member.isMuted;
+  if (member.isMuted) {
+    if (activeAudienceMemberId === memberId) stopAllTTSPlayback();
+  } else {
+    unlockAudioPlayback();
+    if (member.volume === 0) {
+      member.volume = 0.85;
+      const slider = document.getElementById(`audience-volume-slider-${memberId}`);
+      const volLabel = document.getElementById(`audience-volume-label-${memberId}`);
+      if (slider) slider.value = 85;
+      if (volLabel) volLabel.innerText = '85%';
+    }
+  }
+  updateExtraMemberMuteUI(memberId);
+}
+
+function onExtraMemberVolumeChange(memberId, val) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member) return;
+  const pct = Math.max(0, Math.min(100, Number(val) || 0));
+  member.volume = pct / 100;
+  const volLabel = document.getElementById(`audience-volume-label-${memberId}`);
+  if (volLabel) volLabel.innerText = `${pct}%`;
+
+  if (activeAudienceMemberId === memberId && activeAudioElement) {
+    activeAudioElement.volume = member.volume;
+  }
+
+  if (pct === 0 && !member.isMuted) {
+    toggleExtraMemberMute(memberId);
+  } else if (pct > 0 && member.isMuted) {
+    member.isMuted = false;
+    unlockAudioPlayback();
+    updateExtraMemberMuteUI(memberId);
+  }
+}
+
+function addAudienceMember() {
+  if (extraAudienceMembers.size >= MAX_EXTRA_AUDIENCE_MEMBERS) {
+    updateAddAudienceButtonUI();
+    return null;
+  }
+
+  audienceLaunchCounter += 1;
+  const num = audienceLaunchCounter;
+  const memberId = `member-${num}`;
+  const label = `Audience Member ${num}`;
+  const member = {
+    id: memberId,
+    number: num,
+    label,
+    lang: 'en',
+    persona: 'Kore',
+    fontSize: 1.35,
+    isMuted: true,
+    volume: 1.0
+  };
+  extraAudienceMembers.set(memberId, member);
+
+  const tabsContainer = document.getElementById('audience-member-tabs');
+  if (tabsContainer) {
+    const tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.className = 'audience-tab-btn';
+    tabBtn.id = `audience-tab-${memberId}`;
+    tabBtn.dataset.memberId = memberId;
+    tabBtn.onclick = () => selectAudienceMember(memberId);
+    tabBtn.innerHTML = `
+      <span>🎧 ${escapeHtml(label)}</span>
+      <span class="audience-tab-close" role="button" aria-label="Close ${escapeHtml(label)}" title="Close ${escapeHtml(label)}" onclick="closeAudienceMember('${memberId}', event)">×</span>
+    `;
+    tabsContainer.appendChild(tabBtn);
+  }
+
+  const pagesHost = document.getElementById('audience-extra-pages');
+  const baseLangSelect = document.getElementById('listener-language-select');
+  const basePersonaSelect = document.getElementById('tts-voice-persona');
+  const langOptionsHtml = baseLangSelect ? baseLangSelect.innerHTML : '<option value="en" selected>English (English)</option>';
+  const personaOptionsHtml = basePersonaSelect ? basePersonaSelect.innerHTML : '<option value="Kore" selected>Kore — Female (Warm Pastoral)</option>';
+
+  if (pagesHost) {
+    const pageEl = document.createElement('div');
+    pageEl.className = 'audience-member-page';
+    pageEl.id = `audience-page-${memberId}`;
+    pageEl.dataset.memberId = memberId;
+    pageEl.style.setProperty('--subtitle-font-size', '1.35rem');
+    pageEl.innerHTML = `
+      <div class="listener-top-bar">
+        <div class="language-selector-wrapper">
+          <span class="lang-flag" id="listener-flag-${memberId}">🇺🇸</span>
+          <select class="form-select" id="listener-language-select-${memberId}" style="min-width: 180px; font-weight: 600;"
+            onchange="onExtraMemberLangChange('${memberId}', this.value)">
+            ${langOptionsHtml}
+          </select>
+        </div>
+
+        <div class="language-selector-wrapper">
+          <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.2rem;">Persona:</span>
+          <select class="form-select" id="tts-voice-persona-${memberId}" style="min-width: 195px; font-size: 0.85rem;"
+            onchange="onExtraMemberPersonaChange('${memberId}', this.value)">
+            ${personaOptionsHtml}
+          </select>
+        </div>
+
+        <div class="font-size-controls">
+          <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.3rem;">Font Size:</span>
+          <button class="control-btn" onclick="adjustExtraMemberFontSize('${memberId}', -2)" title="Smaller Text">A-</button>
+          <button class="control-btn" onclick="resetExtraMemberFontSize('${memberId}')" title="Reset Font">A</button>
+          <button class="control-btn" onclick="adjustExtraMemberFontSize('${memberId}', 2)" title="Larger Text">A+</button>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <button class="control-btn" id="btn-audience-mute-${memberId}" onclick="toggleExtraMemberMute('${memberId}')" aria-pressed="true"
+            title="Turn translated audio on or off"
+            style="width: auto; padding: 0 0.85rem; gap: 0.4rem; font-size: 0.82rem; background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45);">
+            🔇 Audio: OFF
+          </button>
+          <label for="audience-volume-slider-${memberId}" style="font-size: 0.8rem; color: var(--text-secondary);">Vol:</label>
+          <input type="range" id="audience-volume-slider-${memberId}" min="0" max="100" value="100"
+            oninput="onExtraMemberVolumeChange('${memberId}', this.value)" aria-label="${escapeHtml(label)} audio volume"
+            style="width: 90px; accent-color: var(--primary); cursor: pointer;">
+          <span id="audience-volume-label-${memberId}" style="font-size: 0.78rem; color: var(--text-secondary); min-width: 34px; text-align: right;">100%</span>
+        </div>
+      </div>
+
+      <div class="glass-card transcript-feed-container">
+        <div class="feed-header-toolbar">
+          <div>
+            <h2 style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 700; color: var(--text-primary);">
+              Live Sermon Stream — ${escapeHtml(label)}
+            </h2>
+            <p style="font-size: 0.8rem; color: var(--text-secondary);">Real-time speech transcription &amp; instant translation feed</p>
+          </div>
+          <button class="btn-copy" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="closeAudienceMember('${memberId}')">✕ Close Window</button>
+        </div>
+
+        <div class="live-stream-box" id="listener-stream-box-${memberId}">
+          <div class="speech-block">
+            <div class="speech-meta">
+              <span class="timestamp">READY</span>
+              <span>${escapeHtml(label.toUpperCase())}</span>
+            </div>
+            <div class="speech-original">Waiting for pastor sermon stream...</div>
+            <div class="speech-translation" style="font-size: 1.35rem;">Listening for live translation...</div>
+          </div>
+        </div>
+      </div>
+    `;
+    pagesHost.appendChild(pageEl);
+  }
+
+  selectAudienceMember(memberId);
+  updateAddAudienceButtonUI();
+  return memberId;
+}
+
+/* Append Speech Block to Congregation View (Base + all open Audience Member pages simultaneously) */
+async function appendTranslationToListener(text, lang, originalText = '', timestamp = '', model = '', skipAudio = false) {
+  const ts = timestamp || new Date().toLocaleTimeString();
+  const mdl = model || currentTranslationModel;
+
+  // 1. Update Base Audience page
+  const updateBasePromise = (async () => {
+    const container = document.getElementById('listener-stream-box');
+    if (!container) return;
+
+    const listenerLangSelect = document.getElementById('listener-language-select');
+    const listenerLang = (listenerLangSelect && listenerLangSelect.value) || currentTargetLang || lang || 'en';
+
+    let displayText = text;
+    if (listenerLang && lang && listenerLang !== lang) {
+      displayText = await translateTextWithAI(originalText || text, listenerLang, mdl);
+    }
+
+    container.appendChild(createSpeechBlockElement(ts, mdl, originalText, displayText));
+    container.scrollTop = container.scrollHeight;
+
+    if (!skipAudio && currentActiveView === 'listener' && activeAudienceMemberId === 'base' && isTTSAudioActive && !isAudienceMuted) {
+      enqueueTTS(displayText, listenerLang);
+    }
+  })();
+
+  // 2. Simultaneously update every open additional Audience Member page
+  const extraPromises = Array.from(extraAudienceMembers.values()).map(async (member) => {
+    const memberContainer = document.getElementById(`listener-stream-box-${member.id}`);
+    if (!memberContainer) return;
+
+    const memberLang = member.lang || 'en';
+    let memberText = text;
+    if (memberLang && lang && memberLang !== lang) {
+      memberText = await translateTextWithAI(originalText || text, memberLang, mdl);
+    }
+
+    memberContainer.appendChild(createSpeechBlockElement(ts, mdl, originalText, memberText, member.fontSize));
+    memberContainer.scrollTop = memberContainer.scrollHeight;
+
+    if (!skipAudio && currentActiveView === 'listener' && activeAudienceMemberId === member.id && isTTSAudioActive && !member.isMuted) {
+      enqueueTTS(memberText, memberLang, { personaOverride: member.persona, volumeOverride: member.volume });
+    }
+  });
+
+  await Promise.all([updateBasePromise, ...extraPromises]);
 }
 
 /* Web Speech & Realtime Accent Synthesis (TTS for Listeners) */
@@ -1280,14 +1578,14 @@ function stopAllTTSPlayback() {
   }
 }
 
-async function enqueueTTS(text, langCode) {
-  ttsQueue.push({ text, langCode });
+async function enqueueTTS(text, langCode, ttsOptions = {}) {
+  ttsQueue.push({ text, langCode, ttsOptions });
   if (isPlayingTTS) return;
   isPlayingTTS = true;
   while (ttsQueue.length > 0) {
     const item = ttsQueue.shift();
     try {
-      await speakTextTTS(item.text, item.langCode, false);
+      await speakTextTTS(item.text, item.langCode, false, item.ttsOptions);
     } catch (e) {
       console.warn("TTS queue item failed:", e);
     }
@@ -1511,7 +1809,7 @@ async function routeAudioElement(audio) {
 }
 
 /* Update TTS Status Badges & Play Audio (awaits completion to prevent audio overlap) */
-async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, audioUrl, fallbackText, fallbackLang) {
+async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, audioUrl, fallbackText, fallbackLang, ttsOptions = {}) {
   const badge = document.getElementById('tts-live-badge');
   if (badge) {
     badge.innerText = badgeText;
@@ -1546,7 +1844,8 @@ async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, aud
 
     // Play via standalone Audio instance and resolve when finished to prevent overlap
     const audio = new Audio(audioUrl);
-    audio.volume = currentActiveView === 'listener' ? audienceVolume : 1.0;
+    const resolvedVol = typeof ttsOptions.volumeOverride === 'number' ? ttsOptions.volumeOverride : audienceVolume;
+    audio.volume = currentActiveView === 'listener' ? resolvedVol : 1.0;
     activeAudioElement = audio;
     await routeAudioElement(audio);
 
@@ -1564,7 +1863,7 @@ async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, aud
       audio.play().catch(err => {
         console.warn("HTMLAudio play blocked, falling back to browser SpeechSynthesis:", err);
         if (fallbackText) {
-          speakBrowserNativeTTS(fallbackText, fallbackLang || 'en').then(resolve);
+          speakBrowserNativeTTS(fallbackText, fallbackLang || 'en', null, ttsOptions).then(resolve);
         } else {
           resolve();
         }
@@ -1575,9 +1874,9 @@ async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, aud
 }
 
 /* Synthesize speech using Google Gemini TTS API or Google Cloud Text-to-Speech API */
-async function synthesizeWithGoogleTTS(text, langCode, apiKey, preferCloudNeural = false) {
+async function synthesizeWithGoogleTTS(text, langCode, apiKey, preferCloudNeural = false, personaOverride = null) {
   const personaSelect = document.getElementById('tts-voice-persona');
-  const voicePersona = personaSelect ? personaSelect.value : 'Kore';
+  const voicePersona = personaOverride || (personaSelect ? personaSelect.value : 'Kore');
 
   const bcp47Lang = BCP47_LANG_MAP[langCode] || 'en-US';
   const targetLangName = LANGUAGE_NAME_MAP[langCode] || 'English';
@@ -1722,14 +2021,14 @@ async function runLiveTTSTest(source = 'admin') {
   await speakTextTTS(sampleText, activeLang, true);
 }
 
-function speakBrowserNativeTTS(text, targetLang, startTime = null) {
+function speakBrowserNativeTTS(text, targetLang, startTime = null, ttsOptions = {}) {
   if (!('speechSynthesis' in window)) return Promise.resolve();
 
   return new Promise((resolve) => {
     window.speechSynthesis.cancel(); // cancel pending speech
     const utterance = new SpeechSynthesisUtterance(text);
     const personaSelect = document.getElementById('tts-voice-persona');
-    const voicePersona = personaSelect ? personaSelect.value : 'Kore';
+    const voicePersona = ttsOptions.personaOverride || (personaSelect ? personaSelect.value : 'Kore');
 
     const personaTuning = {
       Kore: { pitch: 1.0, rate: 0.96 },
@@ -1758,7 +2057,8 @@ function speakBrowserNativeTTS(text, targetLang, startTime = null) {
     }
 
     utterance.lang = bcp47Lang;
-    utterance.volume = currentActiveView === 'listener' ? audienceVolume : 1.0;
+    const resolvedVol = typeof ttsOptions.volumeOverride === 'number' ? ttsOptions.volumeOverride : audienceVolume;
+    utterance.volume = currentActiveView === 'listener' ? resolvedVol : 1.0;
     utterance.onend = () => { lastTTSEndTime = Date.now(); resolve(); };
     utterance.onerror = () => { lastTTSEndTime = Date.now(); resolve(); };
     window.speechSynthesis.speak(utterance);
@@ -1775,7 +2075,7 @@ function speakBrowserNativeTTS(text, targetLang, startTime = null) {
   });
 }
 
-async function speakTextTTS(text, langCode, forceApiTest = false) {
+async function speakTextTTS(text, langCode, forceApiTest = false, ttsOptions = {}) {
   const startTime = performance.now();
   const targetLang = langCode || currentTargetLang || 'en';
   const geminiKey = apiKeysStore.gemini || userApiKey;
@@ -1786,7 +2086,7 @@ async function speakTextTTS(text, langCode, forceApiTest = false) {
     if (geminiKey) {
       updateTTSStatusUI('Synthesizing TTS...', 'rgba(99, 102, 241, 0.3)', '#818cf8', 'Calling Google TTS API...');
       try {
-        const result = await synthesizeWithGoogleTTS(text, targetLang, geminiKey, selectedVoiceModel === 'gcloud-neural');
+        const result = await synthesizeWithGoogleTTS(text, targetLang, geminiKey, selectedVoiceModel === 'gcloud-neural', ttsOptions.personaOverride);
         const elapsedMs = Math.round(performance.now() - startTime);
         await updateTTSStatusUI(
           '⚡ Live API Audio',
@@ -1795,7 +2095,8 @@ async function speakTextTTS(text, langCode, forceApiTest = false) {
           `${result.provider} • ${elapsedMs}ms`,
           result.audioUrl,
           text,
-          targetLang
+          targetLang,
+          ttsOptions
         );
         return;
       } catch (err) {
@@ -1853,7 +2154,7 @@ async function speakTextTTS(text, langCode, forceApiTest = false) {
   }
 
   // 3. Native Browser Web Speech Synthesis Fallback
-  await speakBrowserNativeTTS(text, targetLang, startTime);
+  await speakBrowserNativeTTS(text, targetLang, startTime, ttsOptions);
 }
 
 /* Primary Target & Listener Language Handlers */
@@ -1951,6 +2252,10 @@ function clearStream() {
   if (speakerBox) speakerBox.innerHTML = clearedHtml;
   const listenerBox = document.getElementById('listener-stream-box');
   if (listenerBox) listenerBox.innerHTML = clearedHtml;
+  extraAudienceMembers.forEach((member) => {
+    const extraBox = document.getElementById(`listener-stream-box-${member.id}`);
+    if (extraBox) extraBox.innerHTML = clearedHtml;
+  });
 }
 
 /* Simulated QR Code SVG Generator */

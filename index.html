@@ -287,98 +287,117 @@
     <section class="view-section" id="view-listener">
       <div class="listener-layout">
 
-        <!-- Top Customization Bar (Language, Persona & Font Size Only) -->
-        <div class="listener-top-bar">
-          <div class="language-selector-wrapper">
-            <span class="lang-flag" id="listener-flag">🇺🇸</span>
-            <select class="form-select" id="listener-language-select" style="min-width: 180px; font-weight: 600;"
-              onchange="onListenerLangChange(this.value)">
-              <option value="en" selected>English (English)</option>
-              <option value="es">Spanish (Español)</option>
-              <option value="pt">Portuguese (Português)</option>
-              <option value="fr">French (Français)</option>
-              <option value="ht">Haitian Creole (Kreyòl)</option>
-              <option value="ko">Korean (한국어)</option>
-              <option value="tl">Tagalog (Filipino)</option>
-              <option value="zh">Chinese (中文)</option>
-              <option value="vi">Vietnamese (Tiếng Việt)</option>
-              <option value="ru">Russian (Русский)</option>
-            </select>
-          </div>
-
-          <!-- Voice Persona Selector -->
-          <div class="language-selector-wrapper">
-            <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.2rem;">Persona:</span>
-            <select class="form-select" id="tts-voice-persona" style="min-width: 195px; font-size: 0.85rem;">
-              <optgroup label="Male Voices">
-                <option value="Charon">Charon — Male (Deep Reverent)</option>
-                <option value="Orus">Orus — Male (Firm Pastoral)</option>
-                <option value="Alnilam">Alnilam — Male (Warm Baritone)</option>
-                <option value="Iapetus">Iapetus — Male (Clear Articulate)</option>
-                <option value="Umbriel">Umbriel — Male (Calm Measured)</option>
-                <option value="Enceladus">Enceladus — Male (Gentle Breathy)</option>
-                <option value="Puck">Puck — Male (Clear Expressive)</option>
-                <option value="Fenrir">Fenrir — Male (Strong Dynamic)</option>
-              </optgroup>
-              <optgroup label="Female Voices">
-                <option value="Kore" selected>Kore — Female (Warm Pastoral)</option>
-                <option value="Aoede">Aoede — Female (Smooth Natural)</option>
-              </optgroup>
-            </select>
-          </div>
-
-          <!-- Font Size Adjuster -->
-          <div class="font-size-controls">
-            <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.3rem;">Font Size:</span>
-            <button class="control-btn" onclick="adjustFontSize(-2)" title="Smaller Text">A-</button>
-            <button class="control-btn" onclick="resetFontSize()" title="Reset Font">A</button>
-            <button class="control-btn" onclick="adjustFontSize(2)" title="Larger Text">A+</button>
-          </div>
-
-          <!-- Audio Mute & Volume Controls (Audience View) -->
-          <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <button class="control-btn" id="btn-audience-mute" onclick="toggleAudienceMute()" aria-pressed="true"
-              title="Turn translated audio on or off"
-              style="width: auto; padding: 0 0.85rem; gap: 0.4rem; font-size: 0.82rem; background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45);">
-              🔇 Audio: OFF
+        <!-- Multi-Audience Member Window Bar (1 Base + up to 5 Additional) -->
+        <div class="audience-member-bar" id="audience-member-bar">
+          <div class="audience-member-tabs" id="audience-member-tabs">
+            <button type="button" class="audience-tab-btn active" id="audience-tab-base" data-member-id="base"
+              onclick="selectAudienceMember('base')">
+              <span>👥 Base Audience</span>
             </button>
-            <label for="audience-volume-slider" style="font-size: 0.8rem; color: var(--text-secondary);">Vol:</label>
-            <input type="range" id="audience-volume-slider" min="0" max="100" value="100"
-              oninput="onAudienceVolumeChange(this.value)" aria-label="Audience audio volume"
-              style="width: 90px; accent-color: var(--primary); cursor: pointer;">
-            <span id="audience-volume-label"
-              style="font-size: 0.78rem; color: var(--text-secondary); min-width: 34px; text-align: right;">100%</span>
           </div>
+          <button type="button" class="audience-add-btn" id="btn-add-audience-member" onclick="addAudienceMember()">
+            + Add Audience Member (0/5)
+          </button>
         </div>
 
-        <!-- Replicated Live Sermon Stream Card -->
-        <div class="glass-card transcript-feed-container">
-          <div class="feed-header-toolbar">
-            <div>
-              <h2
-                style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 700; color: var(--text-primary);">
-                Live Sermon Stream
-              </h2>
-              <p style="font-size: 0.8rem; color: var(--text-secondary);">Real-time speech transcription &amp; instant
-                translation feed</p>
+        <!-- Base Audience Member Page (Cannot be closed) -->
+        <div class="audience-member-page active" id="audience-page-base" data-member-id="base">
+          <!-- Top Customization Bar (Language, Persona & Font Size Only) -->
+          <div class="listener-top-bar">
+            <div class="language-selector-wrapper">
+              <span class="lang-flag" id="listener-flag">🇺🇸</span>
+              <select class="form-select" id="listener-language-select" style="min-width: 180px; font-weight: 600;"
+                onchange="onListenerLangChange(this.value)">
+                <option value="en" selected>English (English)</option>
+                <option value="es">Spanish (Español)</option>
+                <option value="pt">Portuguese (Português)</option>
+                <option value="fr">French (Français)</option>
+                <option value="ht">Haitian Creole (Kreyòl)</option>
+                <option value="ko">Korean (한국어)</option>
+                <option value="tl">Tagalog (Filipino)</option>
+                <option value="zh">Chinese (中文)</option>
+                <option value="vi">Vietnamese (Tiếng Việt)</option>
+                <option value="ru">Russian (Русский)</option>
+              </select>
+            </div>
+
+            <!-- Voice Persona Selector -->
+            <div class="language-selector-wrapper">
+              <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.2rem;">Persona:</span>
+              <select class="form-select" id="tts-voice-persona" style="min-width: 195px; font-size: 0.85rem;">
+                <optgroup label="Male Voices">
+                  <option value="Charon">Charon — Male (Deep Reverent)</option>
+                  <option value="Orus">Orus — Male (Firm Pastoral)</option>
+                  <option value="Alnilam">Alnilam — Male (Warm Baritone)</option>
+                  <option value="Iapetus">Iapetus — Male (Clear Articulate)</option>
+                  <option value="Umbriel">Umbriel — Male (Calm Measured)</option>
+                  <option value="Enceladus">Enceladus — Male (Gentle Breathy)</option>
+                  <option value="Puck">Puck — Male (Clear Expressive)</option>
+                  <option value="Fenrir">Fenrir — Male (Strong Dynamic)</option>
+                </optgroup>
+                <optgroup label="Female Voices">
+                  <option value="Kore" selected>Kore — Female (Warm Pastoral)</option>
+                  <option value="Aoede">Aoede — Female (Smooth Natural)</option>
+                </optgroup>
+              </select>
+            </div>
+
+            <!-- Font Size Adjuster -->
+            <div class="font-size-controls">
+              <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.3rem;">Font Size:</span>
+              <button class="control-btn" onclick="adjustFontSize(-2)" title="Smaller Text">A-</button>
+              <button class="control-btn" onclick="resetFontSize()" title="Reset Font">A</button>
+              <button class="control-btn" onclick="adjustFontSize(2)" title="Larger Text">A+</button>
+            </div>
+
+            <!-- Audio Mute & Volume Controls (Audience View) -->
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <button class="control-btn" id="btn-audience-mute" onclick="toggleAudienceMute()" aria-pressed="true"
+                title="Turn translated audio on or off"
+                style="width: auto; padding: 0 0.85rem; gap: 0.4rem; font-size: 0.82rem; background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45);">
+                🔇 Audio: OFF
+              </button>
+              <label for="audience-volume-slider" style="font-size: 0.8rem; color: var(--text-secondary);">Vol:</label>
+              <input type="range" id="audience-volume-slider" min="0" max="100" value="100"
+                oninput="onAudienceVolumeChange(this.value)" aria-label="Audience audio volume"
+                style="width: 90px; accent-color: var(--primary); cursor: pointer;">
+              <span id="audience-volume-label"
+                style="font-size: 0.78rem; color: var(--text-secondary); min-width: 34px; text-align: right;">100%</span>
             </div>
           </div>
 
-          <div class="live-stream-box" id="listener-stream-box">
-            <div class="speech-block">
-              <div class="speech-meta">
-                <span class="timestamp">10:00:00 AM</span>
-                <span>SYSTEM READY</span>
+          <!-- Replicated Live Sermon Stream Card -->
+          <div class="glass-card transcript-feed-container">
+            <div class="feed-header-toolbar">
+              <div>
+                <h2
+                  style="font-family: var(--font-display); font-size: 1.2rem; font-weight: 700; color: var(--text-primary);">
+                  Live Sermon Stream — Base Audience
+                </h2>
+                <p style="font-size: 0.8rem; color: var(--text-secondary);">Real-time speech transcription &amp; instant
+                  translation feed</p>
               </div>
-              <div class="speech-original">
-                Bienvenidos al servicio de hoy. Abran sus Biblias en el Libro de los Salmos.
-              </div>
-              <div class="speech-translation" style="font-size: var(--subtitle-font-size, 1.35rem);">
-                Welcome to today's service. Turn your Bibles to the Book of Psalms.
+            </div>
+
+            <div class="live-stream-box" id="listener-stream-box">
+              <div class="speech-block">
+                <div class="speech-meta">
+                  <span class="timestamp">10:00:00 AM</span>
+                  <span>SYSTEM READY</span>
+                </div>
+                <div class="speech-original">
+                  Bienvenidos al servicio de hoy. Abran sus Biblias en el Libro de los Salmos.
+                </div>
+                <div class="speech-translation" style="font-size: var(--subtitle-font-size, 1.35rem);">
+                  Welcome to today's service. Turn your Bibles to the Book of Psalms.
+                </div>
               </div>
             </div>
           </div>
         </div>
+
+        <!-- Dynamically Added Audience Member Pages (Max 5) -->
+        <div id="audience-extra-pages"></div>
 
       </div>
     </section>

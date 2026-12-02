@@ -138,8 +138,18 @@ class TestAppIntegrity(unittest.TestCase):
                 self.stack.pop()
 
         checker = TagChecker()
-        checker.feed((ROOT_DIR / "index.html").read_text(encoding="utf-8"))
+        html_text = (ROOT_DIR / "index.html").read_text(encoding="utf-8")
+        checker.feed(html_text)
         self.assertEqual(checker.stack, [])
+
+    def test_multi_audience_controls_present(self):
+        html_text = (ROOT_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="btn-add-audience-member"', html_text)
+        self.assertIn('id="audience-tab-base"', html_text)
+        self.assertIn('id="audience-page-base"', html_text)
+        self.assertIn('id="audience-extra-pages"', html_text)
+        js_text = (ROOT_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("MAX_EXTRA_AUDIENCE_MEMBERS = 5", js_text)
 
 
 if __name__ == "__main__":

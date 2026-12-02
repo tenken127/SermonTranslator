@@ -93,3 +93,50 @@ def test_prescripted_sermon_e2e_flow(local_app_url):
         )
 
         browser.close()
+
+
+def test_multi_audience_member_pages(local_app_url):
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.goto(local_app_url, wait_until="networkidle")
+        page.click("#tab-listener")
+
+        # Base Audience cannot be closed
+        assert page.locator("#audience-tab-base .audience-tab-close").count() == 0
+
+        # Add 5 extra Audience Member windows chronologically
+        add_btn = page.locator("#btn-add-audience-member")
+        for idx in range(1, 6):
+            add_btn.click()
+            assert "Audience Member {}".format(idx) in page.locator("#audience-tab-member-{}".format(idx)).inner_text()
+
+        assert add_btn.is_disabled()
+
+        # Close Audience Member 2 and launch a 6th chronologically
+        page.click("#audience-tab-member-2 .audience-tab-close")
+        assert page.locator("#audience-tab-member-2").count() == 0
+        assert not add_btn.is_disabled()
+
+        add_btn.click()
+        assert "Audience Member 6" in page.locator("#audience-tab-member-6").inner_text()
+        assert add_btn.is_disabled()
+
+        # Customize Audience Member 1 (Portuguese, Orus, font size, audio ON)
+        page.click("#audience-tab-member-1")
+        page.select_option("#listener-language-select-member-1", "pt")
+        page.select_option("#tts-voice-persona-member-1", "Orus")
+        page.click("#btn-audience-mute-member-1")
+        assert page.locator("#btn-audience-mute-member-1").get_attribute("aria-pressed") == "false"
+
+        # Trigger Spanish sermon line in Pastor View; all open audience pages update simultaneously
+        seg = sermon_dialogue.SERMON_SCRIPT[2]
+        page.evaluate("(txt) => processSpokenText(txt)", seg["source_text"])
+        page.wait_for_function(
+            "(expected) => document.querySelector('#listener-stream-box-member-1').innerText.includes(expected)",
+            arg=seg["translations"]["pt"],
+        )
+        assert seg["translations"]["en"] in page.locator("#listener-stream-box").inner_text()
+        assert seg["translations"]["en"] in page.locator("#listener-stream-box-member-6").inner_text()
+
+        browser.close()
