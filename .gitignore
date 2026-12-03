@@ -51,7 +51,7 @@ Thumbs.db
 *.sw?
 
 # ==========================================
-# Logs, Cache & Build Artifacts
+# Logs, Cache, Dependencies & Build Artifacts
 # ==========================================
 *.log
 npm-debug.log*
@@ -60,6 +60,33 @@ yarn-error.log*
 node_modules/
 dist/
 build/
+out/
 .cache/
+.parcel-cache/
 tmp/
 temp/
+
+# Python Cache, Virtual Environments & Dependencies
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+.eggs/
+
+# ==========================================
+# Test Files & Test Reports
+# ==========================================
+tests/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

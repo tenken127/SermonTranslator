@@ -22,10 +22,14 @@ import sermon_dialogue  # noqa: E402
 
 class TestSermonFixture(unittest.TestCase):
     def test_script_segments_have_required_translations(self):
-        self.assertGreaterEqual(len(sermon_dialogue.SERMON_SCRIPT), 8)
+        self.assertGreaterEqual(len(sermon_dialogue.SERMON_SCRIPT), 250)
+        seen_sources = set()
         for seg in sermon_dialogue.SERMON_SCRIPT:
-            self.assertTrue(seg["source_text"].strip())
-            for lang in ("en", "pt", "fr"):
+            src = seg["source_text"].strip()
+            self.assertTrue(src)
+            self.assertNotIn(src.lower(), seen_sources)
+            seen_sources.add(src.lower())
+            for lang in ("en", "pt", "fr", "ht"):
                 self.assertIn(lang, seg["translations"])
                 self.assertTrue(seg["translations"][lang].strip())
 
