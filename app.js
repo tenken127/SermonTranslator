@@ -151,6 +151,49 @@ const FLAG_MAP = {
   ko: '🇰🇷', tl: '🇵🇭', zh: '🇨🇳', vi: '🇻🇳', ru: '🇷🇺'
 };
 
+// One-line prompt shown in an audience page's translation space until the first sermon line arrives,
+// written in the language that page's viewer has selected.
+const AWAITING_LIVE_STREAM_TEXT = {
+  en: 'Awaiting live stream',
+  es: 'Esperando la transmisión en vivo',
+  pt: 'Aguardando a transmissão ao vivo',
+  fr: 'En attente de la diffusion en direct',
+  ht: 'Ap tann emisyon an dirèk',
+  ko: '라이브 스트림 대기 중',
+  tl: 'Naghihintay ng live stream',
+  zh: '正在等待直播',
+  vi: 'Đang chờ phát trực tiếp',
+  ru: 'Ожидание прямой трансляции'
+};
+
+function getAwaitingPromptText(lang) {
+  return AWAITING_LIVE_STREAM_TEXT[lang] || AWAITING_LIVE_STREAM_TEXT.en;
+}
+
+/* Reset a translation space to just the one-line prompt (works for docked and popped-out pages) */
+function showAwaitingPrompt(container, lang) {
+  if (!container) return;
+  const promptEl = container.ownerDocument.createElement('div');
+  promptEl.className = 'stream-awaiting-prompt';
+  promptEl.setAttribute('role', 'status');
+  container.replaceChildren(promptEl);
+  updateAwaitingPrompt(container, lang);
+}
+
+/* Keep the prompt in the viewer's selected language (no-op once live translations have started) */
+function updateAwaitingPrompt(container, lang) {
+  const promptEl = container && container.querySelector('.stream-awaiting-prompt');
+  if (!promptEl) return;
+  promptEl.textContent = getAwaitingPromptText(lang);
+  promptEl.lang = BCP47_LANG_MAP[lang] || 'en-US';
+}
+
+/* Remove the prompt as soon as live sermon content reaches this space */
+function removeAwaitingPrompt(container) {
+  const promptEl = container && container.querySelector('.stream-awaiting-prompt');
+  if (promptEl) promptEl.remove();
+}
+
 async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -159,6 +202,217 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/* ---------- App States: Test State 1, Test State 2, Production ----------
+   One setting (Admin Settings → App State) controls which kind of testing the app supports:
+   - test1:      Scripted testing with the Test dialogue in tests/ (sermon_dialogue.py). The Test State 1
+                 harness (tests/mock_client.js) answers translation & TTS requests with mocks, so no live
+                 API is called and no real API key is used. Demo Audio and Test Dialogue replay are available.
+   - test2:      Live API testing. Real translation & TTS APIs; Test dialogue scripts and functions are off.
+   - production: Live service. Real translation & TTS APIs; Test dialogue scripts and functions are off.
+   The test files are not deployed, so Production never depends on them. */
+const APP_STATES = {
+  test1: {
+    label: 'Test State 1',
+    icon: '🧪',
+    usesTestDialogue: true,
+    description: 'Scripted testing with the Test dialogue (tests/sermon_dialogue.py). Translation and TTS are mocked: no live API calls, no API keys used.'
+  },
+  test2: {
+    label: 'Test State 2',
+    icon: '🛠️',
+    usesTestDialogue: false,
+    description: 'Live API testing. Real translation and TTS API services; Test dialogue scripts and functions are off.'
+  },
+  production: {
+    label: 'Production',
+    icon: '⛪',
+    usesTestDialogue: false,
+    description: 'Live service. Real translation and TTS API services; Test dialogue scripts and functions are off.'
+  }
+};
+const DEFAULT_APP_STATE = 'production';
+const APP_STATE_STORAGE_KEY = 'sermon_app_state';
+const TEST_HARNESS_SCRIPT = 'tests/mock_client.js';
+// Placeholder sent to the Test State 1 mocks instead of a real key (real keys never leave Test State 2 / Production)
+const TEST_STATE_MOCK_API_KEY = 'test-state-1-mock-key';
+
+function isValidAppState(state) {
+  return typeof state === 'string' && Object.prototype.hasOwnProperty.call(APP_STATES, state);
+}
+
+function readSavedAppState() {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(APP_STATE_STORAGE_KEY) : null;
+    return isValidAppState(saved) ? saved : DEFAULT_APP_STATE;
+  } catch (e) {
+    return DEFAULT_APP_STATE;
+  }
+}
+
+// Pages opened from the mock server (?mock=1) start in Test State 1 for that page only; nothing is saved.
+function readAppStateSessionOverride() {
+  try {
+    if (typeof window === 'undefined' || !window.location) return null;
+    return new URLSearchParams(window.location.search).get('mock') === '1' ? 'test1' : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+let savedAppState = readSavedAppState();
+let appStateSessionOverride = readAppStateSessionOverride();
+
+function getAppState() {
+  return appStateSessionOverride || savedAppState;
+}
+
+function isTestDialogueState() {
+  return APP_STATES[getAppState()].usesTestDialogue;
+}
+
+/* Lines shared between tabs carry the sender's app state: a Production audience never shows Test
+   State 1 lines from another tab (and vice versa). Untagged lines from older versions are accepted. */
+function isFromCurrentAppState(data) {
+  return Boolean(data) && (!data.appState || data.appState === getAppState());
+}
+
+/* Test State 1 only calls (mocked) APIs once the harness and its Test dialogue are loaded */
+function isTestHarnessReady() {
+  const harness = typeof window !== 'undefined' ? window.SermonTestHarness : null;
+  return isTestDialogueState() && Boolean(harness) && (harness.mode === 'server' || harness.mode === 'standalone');
+}
+
+/* The key a live-API call should use. In Test State 1 a placeholder goes to the mocks (or no key at all
+   if the harness is missing, which keeps every call on the offline engine). */
+function getServiceApiKey(service) {
+  if (isTestDialogueState()) return isTestHarnessReady() ? TEST_STATE_MOCK_API_KEY : '';
+  if (service === 'gemini') return apiKeysStore.gemini || userApiKey || '';
+  if (service === 'deepl') return apiKeysStore.deepl || userApiKey || '';
+  return apiKeysStore[service] || '';
+}
+
+/* Every translation / TTS provider request goes through here: Test State 1 never reaches a live API */
+function liveApiFetch(url, options = {}, timeoutMs = 4000) {
+  if (isTestDialogueState() && !isTestHarnessReady()) {
+    return Promise.reject(new Error('Live API calls are off in Test State 1'));
+  }
+  return fetchWithTimeout(url, options, timeoutMs);
+}
+
+let testHarnessLoadPromise = null;
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Could not load ${src}`));
+    document.head.appendChild(script);
+  });
+}
+
+/* Load the Test State 1 harness (unless the mock server already injected it) and its Test dialogue */
+function ensureTestHarness() {
+  if (!testHarnessLoadPromise) {
+    testHarnessLoadPromise = (async () => {
+      if (!window.SermonTestHarness) await loadScriptOnce(TEST_HARNESS_SCRIPT);
+      return window.SermonTestHarness ? window.SermonTestHarness.load() : null;
+    })().catch((err) => {
+      console.warn('Test State 1 harness unavailable (tests/ files missing?):', err);
+      return null;
+    });
+  }
+  return testHarnessLoadPromise;
+}
+
+function hasSermonStreamContent() {
+  if (transcriptHistory.length > 0) return true;
+  if (document.querySelector('#speaker-stream-box .speech-block, #listener-stream-box .speech-block')) return true;
+  for (const member of extraAudienceMembers.values()) {
+    if (member.els && member.els.stream && member.els.stream.querySelector('.speech-block')) return true;
+  }
+  return false;
+}
+
+/* Change the app state (Admin Settings). Switching clears the live stream so test lines never mix
+   with a real sermon (or its TXT/SRT export). */
+function setAppState(nextState, options = {}) {
+  if (!isValidAppState(nextState)) return false;
+  const previous = getAppState();
+
+  if (nextState !== previous && options.confirm !== false && hasSermonStreamContent()) {
+    const ok = confirm(`Switch to ${APP_STATES[nextState].label}?\n\nThis clears the live sermon stream and transcript on this device.`);
+    if (!ok) {
+      applyAppState(); // put the selector back on the current state
+      return false;
+    }
+  }
+
+  savedAppState = nextState;
+  appStateSessionOverride = null;
+  try { localStorage.setItem(APP_STATE_STORAGE_KEY, nextState); } catch (e) {}
+  if (nextState !== previous) onAppStateChanged();
+  applyAppState();
+  return true;
+}
+
+function onAppStateChanged() {
+  pauseTestDialogue();
+  stopAllTTSPlayback();
+  translationCache.clear();
+  clearStream();
+}
+
+/* Reflect the current state everywhere: state-only elements, header badge, Admin selector, Test dialogue */
+function applyAppState() {
+  if (typeof document === 'undefined') return;
+  const state = getAppState();
+  const config = APP_STATES[state];
+  document.documentElement.dataset.appState = state;
+
+  document.querySelectorAll('[data-app-state-only]').forEach((el) => {
+    el.hidden = !el.dataset.appStateOnly.split(/\s+/).includes(state);
+  });
+
+  const badge = document.getElementById('app-state-badge');
+  if (badge) {
+    badge.textContent = `${config.icon} ${config.label}`;
+    badge.title = config.description;
+  }
+
+  document.querySelectorAll('input[name="app-state"]').forEach((radio) => {
+    radio.checked = radio.value === state;
+  });
+  const noteEl = document.getElementById('app-state-session-note');
+  if (noteEl) {
+    noteEl.hidden = !appStateSessionOverride;
+    noteEl.textContent = appStateSessionOverride
+      ? 'Opened from the mock server (?mock=1): this page runs in Test State 1 without changing the saved state.'
+      : '';
+  }
+
+  if (config.usesTestDialogue) {
+    loadTestDialogue();
+  } else {
+    pauseTestDialogue(); // Test dialogue scripts and functions are off outside Test State 1
+  }
+  renderTestDialogueUI();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', applyAppState);
+  // Keep every tab of the app (e.g. Audience View in another tab) in the same state
+  window.addEventListener('storage', (e) => {
+    if (e.key !== APP_STATE_STORAGE_KEY) return;
+    const previous = getAppState();
+    savedAppState = isValidAppState(e.newValue) ? e.newValue : DEFAULT_APP_STATE;
+    appStateSessionOverride = null;
+    if (getAppState() !== previous) onAppStateChanged();
+    applyAppState();
+  });
 }
 
 // Broadcast Channel for syncing tabs in real-time
@@ -191,7 +445,7 @@ const translationDictionary = {
   },
   fr: {
     "Bienvenidos al servicio de hoy. Abran sus Biblias en el Libro de los Salmos.": "Bienvenue au service d'aujourd'hui. Tournez vos Bibles vers le Livre des Psaumes.",
-    "El Señor es mi pastor; nada me faltará.": "L'Éternel est mon berger; je ne manquerai de rien."
+    "El Señor es mi pastor; nada me faltará.": "L'Éternel est mon berger: je ne manquerai de rien."
   }
 };
 
@@ -221,7 +475,7 @@ if (typeof document !== 'undefined') {
     if (broadcastChannel) {
       broadcastChannel.onmessage = (event) => {
         const data = event.data;
-        if (data && data.type === 'NEW_TRANSLATION') {
+        if (data && data.type === 'NEW_TRANSLATION' && isFromCurrentAppState(data)) {
           appendTranslationToListener(data.translatedText, data.language, data.originalText, data.timestamp, data.model);
         }
       };
@@ -232,7 +486,7 @@ if (typeof document !== 'undefined') {
       if (e.key === 'sermon_latest_translation' && e.newValue) {
         try {
           const data = JSON.parse(e.newValue);
-          appendTranslationToListener(data.translatedText, data.language, data.originalText, data.timestamp, data.model);
+          if (isFromCurrentAppState(data)) appendTranslationToListener(data.translatedText, data.language, data.originalText, data.timestamp, data.model);
         } catch (err) {}
       }
     });
@@ -255,11 +509,14 @@ if (typeof document !== 'undefined') {
     loadTranslationContext();
     initAudioRoutingControls();
 
+    const baseLangSelect = document.getElementById('listener-language-select');
+    updateAwaitingPrompt(document.getElementById('listener-stream-box'), (baseLangSelect && baseLangSelect.value) || currentTargetLang);
+
     // Hydrate Audience View with recent translations if opening or navigating to Audience View
     try {
       const savedHistory = JSON.parse(localStorage.getItem('sermon_transcript_history') || '[]');
       if (Array.isArray(savedHistory) && savedHistory.length > 0) {
-        savedHistory.forEach(item => {
+        savedHistory.filter(isFromCurrentAppState).forEach(item => {
           appendTranslationToListener(item.translatedText, item.language, item.originalText, item.timestamp, item.model, true);
         });
       }
@@ -276,8 +533,9 @@ function switchView(viewName) {
 
   currentActiveView = targetView;
 
-  // Audio translation should only be heard in Audience View
-  if (targetView !== 'listener') {
+  // Audio translation should only be heard in Audience View (a popped-out audience window counts as one)
+  const focusedMember = extraAudienceMembers.get(audioFocusMemberId);
+  if (targetView !== 'listener' && !(focusedMember && focusedMember.popup)) {
     stopAllTTSPlayback();
   }
 
@@ -383,11 +641,13 @@ function startMicrophone() {
     } catch (e) {
       console.warn("Recognition already started or error:", e);
     }
-  } else {
-    // Fallback if browser doesn't support Web Speech API
+  } else if (isTestDialogueState()) {
+    // Test State 1 fallback when the browser has no Web Speech API: simulate the pastor with a Demo Audio phrase
     isMicrophoneActive = true;
     updateMicUI(true);
     insertSampleSermonPhrase();
+  } else {
+    alert('Live speech recognition is not supported in this browser. Please use Chrome or Edge for the live microphone.');
   }
 }
 
@@ -772,6 +1032,10 @@ function updateKeyStatusBadge(service, text, bg, color) {
 
 /* Live API Connection Testing */
 async function testApiKey(service) {
+  if (isTestDialogueState()) {
+    updateKeyStatusBadge(service, 'Off in Test State 1', 'rgba(245, 158, 11, 0.2)', '#f59e0b');
+    return;
+  }
   const input = document.getElementById(`key-${service}`);
   const key = input ? input.value.trim() : apiKeysStore[service];
 
@@ -842,7 +1106,7 @@ async function testApiKey(service) {
     }
 
     if (isValid) {
-      updateKeyStatusBadge(service, '⚡ Active / Validated', 'rgba(34, 197, 94, 0.2)', '#4ade80');
+      updateKeyStatusBadge(service, 'Active / Validated', 'rgba(34, 197, 94, 0.2)', '#4ade80');
       apiKeysStore[service] = key;
       if (service === 'gemini') userApiKey = key;
     } else {
@@ -888,45 +1152,85 @@ function toggleApiKeyVisibility() {
 }
 
 /* Multi-language Translation Engine with AI Model Routing */
-async function processSpokenText(spokenText) {
+// Ordered broadcast chain: phrases are translated in parallel, but are stored and
+// broadcast to every audience page strictly in the order they were spoken (a fast
+// dictionary hit can never overtake a slower API translation of an earlier phrase).
+let broadcastSequenceChain = Promise.resolve();
+let speechBlockSeq = 0;
+// Bumped by clearStream(): a phrase still translating when the stream is cleared (Clear button or an
+// app state switch) is dropped instead of reappearing in the cleared stream.
+let streamEpoch = 0;
+
+function processSpokenText(spokenText) {
   const formattedText = applyTheologicalGlossary(spokenText);
   const timestamp = new Date().toLocaleTimeString();
   const selectedModel = currentTranslationModel;
+  const targetLang = currentTargetLang;
+  const epoch = streamEpoch;
 
-  // Show interim status in speech block
-  const tempBlockId = Date.now();
+  // Show interim status in speech block (unique id even for phrases within the same millisecond)
+  const tempBlockId = `${Date.now()}-${++speechBlockSeq}`;
   renderInterimBlock(tempBlockId, timestamp, formattedText, selectedModel);
 
-  // Perform AI Translation
-  const translatedText = await translateTextWithAI(formattedText, currentTargetLang, selectedModel);
+  // Start AI Translation immediately (runs concurrently with earlier phrases)
+  const translationPromise = translateTextWithAI(formattedText, targetLang, selectedModel)
+    .catch((err) => {
+      console.warn('Translation failed; showing original text:', err);
+      return formattedText;
+    });
 
-  // Store in transcript history
-  const blockData = {
-    id: tempBlockId,
-    timestamp,
-    original: formattedText,
-    translation: translatedText,
-    lang: currentTargetLang,
-    model: selectedModel
-  };
-  transcriptHistory.push(blockData);
+  const previousStep = broadcastSequenceChain;
+  const step = (async () => {
+    const translatedText = await translationPromise;
 
-  // Update interim block with final result
-  updateInterimBlock(tempBlockId, blockData);
+    const blockData = {
+      id: tempBlockId,
+      timestamp,
+      original: formattedText,
+      translation: translatedText,
+      lang: targetLang,
+      model: selectedModel
+    };
 
-  // Broadcast to Listener View (same page + other tabs)
-  broadcastTranslation(translatedText, currentTargetLang, formattedText, timestamp, selectedModel);
+    // Pastor sees the translation as soon as it is ready
+    updateInterimBlock(tempBlockId, blockData);
+
+    // ...but history + audience broadcast wait for every earlier phrase first
+    await previousStep;
+    if (epoch !== streamEpoch) return; // stream was cleared while this phrase was translating
+    transcriptHistory.push(blockData);
+    broadcastTranslation(translatedText, targetLang, formattedText, timestamp, selectedModel);
+  })();
+
+  broadcastSequenceChain = step.catch(() => {});
+  return step;
 }
 
-async function translateTextWithAI(text, targetLang, model) {
+// In-flight request de-duplication: when several audience pages share a language, one
+// phrase triggers a single API call that all of them await (protects free-tier RPM limits).
+const translationInFlight = new Map();
+
+function translateTextWithAI(text, targetLang, model) {
   const cleanText = (text || '').trim();
-  if (!cleanText) return '';
+  if (!cleanText) return Promise.resolve('');
 
   const activeModel = model || currentTranslationModel || 'gemini-flash';
-  const cacheKey = `${targetLang}:${activeModel}:${cleanText}`;
+  // Keyed by app state too, so a Test State 1 (mock) translation is never reused in Test State 2 / Production
+  const cacheKey = `${getAppState()}:${targetLang}:${activeModel}:${cleanText}`;
   if (translationCache.has(cacheKey)) {
-    return translationCache.get(cacheKey);
+    return Promise.resolve(translationCache.get(cacheKey));
   }
+  if (translationInFlight.has(cacheKey)) {
+    return translationInFlight.get(cacheKey);
+  }
+
+  const request = translateTextUncached(cleanText, targetLang, activeModel, cacheKey)
+    .finally(() => translationInFlight.delete(cacheKey));
+  translationInFlight.set(cacheKey, request);
+  return request;
+}
+
+async function translateTextUncached(cleanText, targetLang, activeModel, cacheKey) {
 
   // 0. Instant 0ms Dictionary Hit (always check first for zero-latency demo/common phrases)
   if (activeModel !== 'deepl-api' && translationDictionary[targetLang]?.[cleanText]) {
@@ -935,7 +1239,7 @@ async function translateTextWithAI(text, targetLang, model) {
     return dictHit;
   }
 
-  const geminiKey = apiKeysStore.gemini || userApiKey;
+  const geminiKey = getServiceApiKey('gemini');
   const targetLangName = LANGUAGE_NAME_MAP[targetLang] || targetLang;
 
   // 1. Live Gemini REST API Integration (parallel speed-first race: Gemini 3.6 Flash + 3.5 Flash-Lite, no cost constraint)
@@ -945,7 +1249,7 @@ async function translateTextWithAI(text, targetLang, model) {
 
     const callGeminiModel = async (modelName) => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-      const response = await fetchWithTimeout(url, {
+      const response = await liveApiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -987,10 +1291,10 @@ async function translateTextWithAI(text, targetLang, model) {
   }
 
   // 2. DeepL API Integration if key provided
-  const deeplKey = apiKeysStore.deepl || userApiKey;
+  const deeplKey = getServiceApiKey('deepl');
   if (activeModel === 'deepl-api' && deeplKey) {
     try {
-      const response = await fetchWithTimeout(`https://api-free.deepl.com/v2/translate`, {
+      const response = await liveApiFetch(`https://api-free.deepl.com/v2/translate`, {
         method: 'POST',
         headers: { 'Authorization': `DeepL-Auth-Key ${deeplKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: [cleanText], target_lang: targetLang.toUpperCase() })
@@ -1007,12 +1311,13 @@ async function translateTextWithAI(text, targetLang, model) {
   }
 
   // 3. OpenAI GPT-4o-mini Integration if selected & key provided
-  if (activeModel === 'gpt4o-mini' && apiKeysStore.openai) {
+  const openaiKey = getServiceApiKey('openai');
+  if (activeModel === 'gpt4o-mini' && openaiKey) {
     try {
-      const response = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
+      const response = await liveApiFetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${apiKeysStore.openai}`,
+          'Authorization': `Bearer ${openaiKey}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -1101,11 +1406,12 @@ function renderInterimBlock(id, timestamp, originalText, model) {
   block.innerHTML = `
     <div class="speech-meta">
       <span class="timestamp">${timestamp}</span>
-      <span class="badge-tag" style="font-size: 0.65rem; background: rgba(99, 102, 241, 0.2);">${modelLabels[model] || model}</span>
+      <span class="badge-tag" style="font-size: 0.65rem; background: rgba(99, 102, 241, 0.2);">${modelLabels[model] || escapeHtml(model)}</span>
     </div>
     <div class="speech-original">${escapeHtml(originalText)}</div>
-    <div class="speech-translation" style="opacity: 0.7;">Translating with ${modelLabels[model]}...</div>
+    <div class="speech-translation" hidden></div>
   `;
+  // No status notices in the Pastor stream: the translation line stays hidden until the translation arrives
 
   container.appendChild(block);
   container.scrollTop = container.scrollHeight;
@@ -1117,8 +1423,8 @@ function updateInterimBlock(id, data) {
 
   const translationElem = block.querySelector('.speech-translation');
   if (translationElem) {
-    translationElem.style.opacity = '1';
-    translationElem.innerText = data.translation;
+    translationElem.textContent = data.translation;
+    translationElem.hidden = false;
   }
 }
 
@@ -1138,7 +1444,8 @@ function broadcastTranslation(translatedText, lang, originalText = '', timestamp
       originalText,
       language: lang,
       timestamp: ts,
-      model: mdl
+      model: mdl,
+      appState: getAppState()
     });
   }
 
@@ -1149,6 +1456,7 @@ function broadcastTranslation(translatedText, lang, originalText = '', timestamp
     language: lang,
     timestamp: ts,
     model: mdl,
+    appState: getAppState(),
     time: Date.now()
   };
   localStorage.setItem('sermon_latest_translation', JSON.stringify(payload));
@@ -1259,18 +1567,43 @@ function updateAddAudienceButtonUI() {
   }
 }
 
+/* Audio focus: only one audience page reads aloud at a time on this device — the page the user last used.
+   A docked page is audible while it is the page shown in Audience View; a popped-out page is audible in its own window. */
+let audioFocusMemberId = 'base';
+
+function isMemberPoppedOut(member) {
+  return Boolean(member && member.popup);
+}
+
+function setAudioFocus(memberId) {
+  if (audioFocusMemberId !== memberId) stopAllTTSPlayback();
+  audioFocusMemberId = memberId;
+}
+
+function isAudiencePageAudible(pageId) {
+  if (!isTTSAudioActive || audioFocusMemberId !== pageId) return false;
+  const member = extraAudienceMembers.get(pageId);
+  if (isMemberPoppedOut(member)) return true; // its own window is on screen
+  return currentActiveView === 'listener' && activeAudienceMemberId === pageId;
+}
+
 function selectAudienceMember(memberId) {
-  const targetPage = document.getElementById(`audience-page-${memberId}`);
   const targetTab = document.getElementById(`audience-tab-${memberId}`);
+  let targetPage = null;
+  if (memberId === 'base') {
+    targetPage = document.getElementById('audience-page-base');
+  } else {
+    const member = extraAudienceMembers.get(memberId);
+    // A popped-out member is represented in the main window by its placeholder card
+    if (member) targetPage = member.popup ? member.popup.placeholder : member.els.page;
+  }
   if (!targetPage || !targetTab) return;
 
-  if (activeAudienceMemberId !== memberId) {
-    stopAllTTSPlayback();
-  }
   activeAudienceMemberId = memberId;
+  setAudioFocus(memberId);
 
   document.querySelectorAll('#audience-member-tabs .audience-tab-btn').forEach(btn => btn.classList.remove('active'));
-  document.querySelectorAll('.audience-member-page').forEach(pg => pg.classList.remove('active'));
+  document.querySelectorAll('#view-listener .audience-member-page').forEach(pg => pg.classList.remove('active'));
 
   targetTab.classList.add('active');
   targetPage.classList.add('active');
@@ -1279,19 +1612,31 @@ function selectAudienceMember(memberId) {
 function closeAudienceMember(memberId, event) {
   if (event) event.stopPropagation();
   if (memberId === 'base' || !extraAudienceMembers.has(memberId)) return;
+  const member = extraAudienceMembers.get(memberId);
 
-  if (activeAudienceMemberId === memberId) {
+  if (audioFocusMemberId === memberId) {
     stopAllTTSPlayback();
   }
 
+  // Closing a member also closes its pop-out window (without docking it back first)
+  if (member.popup) {
+    const { win, placeholder, pollTimer } = member.popup;
+    clearInterval(pollTimer);
+    member.popup = null;
+    if (placeholder) placeholder.remove();
+    try { win.close(); } catch (e) {}
+  }
+
   extraAudienceMembers.delete(memberId);
+  audiencePageTTSChains.delete(memberId);
   const tabEl = document.getElementById(`audience-tab-${memberId}`);
-  const pageEl = document.getElementById(`audience-page-${memberId}`);
   if (tabEl) tabEl.remove();
-  if (pageEl) pageEl.remove();
+  if (member.els.page) member.els.page.remove();
 
   if (activeAudienceMemberId === memberId) {
     selectAudienceMember('base');
+  } else if (audioFocusMemberId === memberId) {
+    setAudioFocus(activeAudienceMemberId);
   }
   updateAddAudienceButtonUI();
 }
@@ -1299,45 +1644,46 @@ function closeAudienceMember(memberId, event) {
 function onExtraMemberLangChange(memberId, lang) {
   const member = extraAudienceMembers.get(memberId);
   if (!member) return;
+  if (member.lang !== lang && audioFocusMemberId === memberId) stopAllTTSPlayback(); // drop old-language audio
   member.lang = lang;
-  const flagEl = document.getElementById(`listener-flag-${memberId}`);
-  if (flagEl) flagEl.innerText = FLAG_MAP[lang] || '🌐';
+  if (member.els.langSelect && member.els.langSelect.value !== lang) member.els.langSelect.value = lang;
+  if (member.els.flag) member.els.flag.innerText = FLAG_MAP[lang] || '🌐';
+  return retranslateAudienceStream(member.els.stream, lang);
 }
 
 function onExtraMemberPersonaChange(memberId, persona) {
   const member = extraAudienceMembers.get(memberId);
-  if (member) member.persona = persona;
+  if (!member) return;
+  member.persona = persona;
+  if (member.els.personaSelect && member.els.personaSelect.value !== persona) member.els.personaSelect.value = persona;
+}
+
+function applyExtraMemberFontSize(member) {
+  const pageEl = member.els.page;
+  if (!pageEl) return;
+  pageEl.style.setProperty('--subtitle-font-size', `${member.fontSize}rem`);
+  pageEl.querySelectorAll('.speech-translation').forEach(el => {
+    el.style.fontSize = `${member.fontSize}rem`;
+  });
 }
 
 function adjustExtraMemberFontSize(memberId, delta) {
   const member = extraAudienceMembers.get(memberId);
   if (!member) return;
   member.fontSize = Math.max(0.95, Math.min(2.5, member.fontSize + (delta * 0.12)));
-  const pageEl = document.getElementById(`audience-page-${memberId}`);
-  if (pageEl) {
-    pageEl.style.setProperty('--subtitle-font-size', `${member.fontSize}rem`);
-    pageEl.querySelectorAll('.speech-translation').forEach(el => {
-      el.style.fontSize = `${member.fontSize}rem`;
-    });
-  }
+  applyExtraMemberFontSize(member);
 }
 
 function resetExtraMemberFontSize(memberId) {
   const member = extraAudienceMembers.get(memberId);
   if (!member) return;
   member.fontSize = 1.35;
-  const pageEl = document.getElementById(`audience-page-${memberId}`);
-  if (pageEl) {
-    pageEl.style.setProperty('--subtitle-font-size', '1.35rem');
-    pageEl.querySelectorAll('.speech-translation').forEach(el => {
-      el.style.fontSize = '1.35rem';
-    });
-  }
+  applyExtraMemberFontSize(member);
 }
 
 function updateExtraMemberMuteUI(memberId) {
   const member = extraAudienceMembers.get(memberId);
-  const btn = document.getElementById(`btn-audience-mute-${memberId}`);
+  const btn = member && member.els.muteBtn;
   if (!member || !btn) return;
   if (member.isMuted) {
     btn.innerText = '🔇 Audio: OFF';
@@ -1357,15 +1703,13 @@ function toggleExtraMemberMute(memberId) {
   if (!member) return;
   member.isMuted = !member.isMuted;
   if (member.isMuted) {
-    if (activeAudienceMemberId === memberId) stopAllTTSPlayback();
+    if (audioFocusMemberId === memberId) stopAllTTSPlayback();
   } else {
     unlockAudioPlayback();
     if (member.volume === 0) {
       member.volume = 0.85;
-      const slider = document.getElementById(`audience-volume-slider-${memberId}`);
-      const volLabel = document.getElementById(`audience-volume-label-${memberId}`);
-      if (slider) slider.value = 85;
-      if (volLabel) volLabel.innerText = '85%';
+      if (member.els.volSlider) member.els.volSlider.value = 85;
+      if (member.els.volLabel) member.els.volLabel.innerText = '85%';
     }
   }
   updateExtraMemberMuteUI(memberId);
@@ -1376,10 +1720,9 @@ function onExtraMemberVolumeChange(memberId, val) {
   if (!member) return;
   const pct = Math.max(0, Math.min(100, Number(val) || 0));
   member.volume = pct / 100;
-  const volLabel = document.getElementById(`audience-volume-label-${memberId}`);
-  if (volLabel) volLabel.innerText = `${pct}%`;
+  if (member.els.volLabel) member.els.volLabel.innerText = `${pct}%`;
 
-  if (activeAudienceMemberId === memberId && activeAudioElement) {
+  if (audioFocusMemberId === memberId && activeAudioElement) {
     activeAudioElement.volume = member.volume;
   }
 
@@ -1390,6 +1733,229 @@ function onExtraMemberVolumeChange(memberId, val) {
     unlockAudioPlayback();
     updateExtraMemberMuteUI(memberId);
   }
+}
+
+/* Wire a member page's controls with addEventListener (not inline on* attributes) so they keep
+   working after the page element is moved into a pop-out window and back. */
+function wireAudienceMemberPage(pageEl, memberId) {
+  pageEl.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-action]');
+    if (!btn || !pageEl.contains(btn)) return;
+    switch (btn.dataset.action) {
+      case 'font-down': adjustExtraMemberFontSize(memberId, -2); break;
+      case 'font-reset': resetExtraMemberFontSize(memberId); break;
+      case 'font-up': adjustExtraMemberFontSize(memberId, 2); break;
+      case 'toggle-mute': toggleExtraMemberMute(memberId); break;
+      case 'close': closeAudienceMember(memberId); break;
+      case 'popout': popOutAudienceMember(memberId); break;
+      case 'dock': dockAudienceMember(memberId, { select: true }); break;
+      default: break;
+    }
+  });
+  pageEl.addEventListener('change', (event) => {
+    const role = event.target.dataset.role;
+    if (role === 'lang') onExtraMemberLangChange(memberId, event.target.value);
+    if (role === 'persona') onExtraMemberPersonaChange(memberId, event.target.value);
+  });
+  pageEl.addEventListener('input', (event) => {
+    if (event.target.dataset.role === 'volume') onExtraMemberVolumeChange(memberId, event.target.value);
+  });
+}
+
+/* ---------- Pop-out windows: show a member page in its own browser window and dock it back ---------- */
+const POPOUT_WINDOW_FEATURES = 'popup=yes,width=780,height=900,resizable=yes,scrollbars=yes';
+
+function setPopoutStatus(member, message) {
+  const statusEl = member.els.popoutStatus;
+  if (!statusEl) return;
+  statusEl.textContent = message || '';
+  statusEl.style.display = message ? 'block' : 'none';
+}
+
+function buildPopoutDocument(win, member) {
+  const doc = win.document;
+  doc.title = `${member.label} — SermonTranslator`;
+
+  const base = doc.createElement('base');
+  base.href = document.baseURI;
+  doc.head.appendChild(base);
+
+  const meta = doc.createElement('meta');
+  meta.name = 'viewport';
+  meta.content = 'width=device-width, initial-scale=1.0';
+  doc.head.appendChild(meta);
+
+  // Same fonts + stylesheet as the main app, so the member page keeps its light-blue look
+  document.querySelectorAll('head link[rel="stylesheet"], head link[rel="preconnect"], head style').forEach((node) => {
+    doc.head.appendChild(doc.importNode(node, true));
+  });
+
+  syncPopoutTheme(win);
+  doc.body.innerHTML = `
+    <main class="popout-shell">
+      <div class="listener-layout">
+        <div class="popout-banner">
+          <span>↗ <strong>${escapeHtml(member.label)}</strong> — separate window · live sermon translation</span>
+        </div>
+        <div id="audience-extra-pages"></div>
+      </div>
+    </main>
+  `;
+  return doc.getElementById('audience-extra-pages');
+}
+
+function syncPopoutTheme(win) {
+  try {
+    win.document.body.className = `${document.body.className} popout-body`.trim();
+  } catch (e) {}
+}
+
+function createPopoutPlaceholder(member) {
+  const placeholder = document.createElement('div');
+  placeholder.className = 'audience-member-page audience-popout-placeholder';
+  placeholder.id = `audience-placeholder-${member.id}`;
+  placeholder.dataset.memberId = member.id;
+  placeholder.innerHTML = `
+    <div class="glass-card popout-placeholder-card">
+      <div class="popout-placeholder-icon">↗</div>
+      <h2>${escapeHtml(member.label)} is open in a separate window</h2>
+      <p>The live translation, language, persona, text size and audio settings keep running there.
+         Return it here at any time — nothing is closed or lost.</p>
+      <div class="popout-placeholder-actions">
+        <button type="button" class="btn-copy" data-action="focus-popout">🪟 Show Window</button>
+        <button type="button" class="btn-copy" data-action="dock">⤓ Return to Audience View</button>
+      </div>
+    </div>
+  `;
+  placeholder.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'focus-popout') focusAudiencePopout(member.id);
+    if (btn.dataset.action === 'dock') dockAudienceMember(member.id, { select: true });
+  });
+  return placeholder;
+}
+
+function updateAudienceTabPopoutState(member) {
+  const tabEl = document.getElementById(`audience-tab-${member.id}`);
+  if (!tabEl) return;
+  const popped = isMemberPoppedOut(member);
+  tabEl.classList.toggle('is-popped-out', popped);
+  const marker = tabEl.querySelector('.audience-tab-popout-marker');
+  if (marker) marker.style.display = popped ? 'inline' : 'none';
+  tabEl.title = popped ? `${member.label} is open in a separate window` : member.label;
+}
+
+function focusAudiencePopout(memberId) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member || !member.popup) return false;
+  setAudioFocus(memberId);
+  try { member.popup.win.focus(); } catch (e) {}
+  return true;
+}
+
+function popOutAudienceMember(memberId) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member) return false;
+  if (member.popup) return focusAudiencePopout(memberId);
+
+  let win = null;
+  try {
+    win = window.open('', `sermon-audience-${memberId}-${Date.now()}`, POPOUT_WINDOW_FEATURES);
+  } catch (e) {
+    win = null;
+  }
+  if (!win) {
+    setPopoutStatus(member, 'Pop-up blocked by the browser. Allow pop-ups for this site to open this page in its own window.');
+    return false;
+  }
+  setPopoutStatus(member, '');
+
+  const pageEl = member.els.page;
+  const popoutHost = buildPopoutDocument(win, member);
+  const placeholder = createPopoutPlaceholder(member);
+
+  // Keep this member's slot in the main window, then move the live page (with all its content) into the pop-out
+  pageEl.parentNode.insertBefore(placeholder, pageEl);
+  popoutHost.appendChild(pageEl);
+  pageEl.classList.add('active', 'is-popped-out');
+
+  member.popup = {
+    win,
+    placeholder,
+    // Fallback in case the browser closes the window without firing pagehide
+    pollTimer: setInterval(() => {
+      if (win.closed) dockAudienceMember(memberId, { fromWindowClose: true });
+    }, 700)
+  };
+
+  // Closing the pop-out window (OS close button) returns the page to Audience View instead of losing it
+  win.addEventListener('pagehide', () => dockAudienceMember(memberId, { fromWindowClose: true }));
+  // Audio follows the window the viewer is using
+  win.addEventListener('focus', () => setAudioFocus(memberId));
+  win.document.addEventListener('pointerdown', () => setAudioFocus(memberId));
+
+  if (activeAudienceMemberId === memberId) {
+    placeholder.classList.add('active');
+  }
+  updateAudienceTabPopoutState(member);
+  setAudioFocus(memberId);
+
+  if (member.els.stream) member.els.stream.scrollTop = member.els.stream.scrollHeight;
+  try { win.focus(); } catch (e) {}
+  return true;
+}
+
+function dockAudienceMember(memberId, options = {}) {
+  const member = extraAudienceMembers.get(memberId);
+  if (!member || !member.popup) return false;
+
+  const { win, placeholder, pollTimer } = member.popup;
+  clearInterval(pollTimer);
+  member.popup = null; // set first so the pop-out's pagehide handler becomes a no-op
+
+  // Move the live page back into the main window at its original position
+  const pageEl = member.els.page;
+  pageEl.classList.remove('is-popped-out');
+  if (placeholder && placeholder.parentNode) {
+    placeholder.parentNode.replaceChild(pageEl, placeholder);
+  } else {
+    const host = document.getElementById('audience-extra-pages');
+    if (host) host.appendChild(pageEl);
+  }
+  pageEl.classList.toggle('active', activeAudienceMemberId === memberId);
+
+  if (!options.fromWindowClose) {
+    try { win.close(); } catch (e) {}
+  }
+
+  updateAudienceTabPopoutState(member);
+  if (options.select) {
+    selectAudienceMember(memberId);
+  } else if (audioFocusMemberId === memberId && activeAudienceMemberId !== memberId) {
+    setAudioFocus(activeAudienceMemberId);
+  }
+  if (member.els.stream) member.els.stream.scrollTop = member.els.stream.scrollHeight;
+  return true;
+}
+
+function closeAllAudiencePopouts() {
+  extraAudienceMembers.forEach((member) => {
+    if (!member.popup) return;
+    clearInterval(member.popup.pollTimer);
+    try { member.popup.win.close(); } catch (e) {}
+  });
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  // Pop-outs are driven by this window; close them if the main app is closed or reloaded
+  window.addEventListener('pagehide', closeAllAudiencePopouts);
+  // Using the main Audience View gives audio focus back to the page shown there
+  document.addEventListener('pointerdown', (event) => {
+    if (event.target && event.target.closest && event.target.closest('#view-listener')) {
+      setAudioFocus(activeAudienceMemberId);
+    }
+  }, true);
 }
 
 function addAudienceMember() {
@@ -1410,7 +1976,9 @@ function addAudienceMember() {
     persona: 'Kore',
     fontSize: 1.35,
     isMuted: true,
-    volume: 1.0
+    volume: 1.0,
+    popup: null,
+    els: {}
   };
   extraAudienceMembers.set(memberId, member);
 
@@ -1424,6 +1992,7 @@ function addAudienceMember() {
     tabBtn.onclick = () => selectAudienceMember(memberId);
     tabBtn.innerHTML = `
       <span>🎧 ${escapeHtml(label)}</span>
+      <span class="audience-tab-popout-marker" title="Open in a separate window" style="display: none;">↗</span>
       <span class="audience-tab-close" role="button" aria-label="Close ${escapeHtml(label)}" title="Close ${escapeHtml(label)}" onclick="closeAudienceMember('${memberId}', event)">×</span>
     `;
     tabsContainer.appendChild(tabBtn);
@@ -1445,36 +2014,34 @@ function addAudienceMember() {
       <div class="listener-top-bar">
         <div class="language-selector-wrapper">
           <span class="lang-flag" id="listener-flag-${memberId}">🇺🇸</span>
-          <select class="form-select" id="listener-language-select-${memberId}" style="min-width: 180px; font-weight: 600;"
-            onchange="onExtraMemberLangChange('${memberId}', this.value)">
+          <select class="form-select" id="listener-language-select-${memberId}" data-role="lang" style="min-width: 180px; font-weight: 600;">
             ${langOptionsHtml}
           </select>
         </div>
 
         <div class="language-selector-wrapper">
           <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.2rem;">Persona:</span>
-          <select class="form-select" id="tts-voice-persona-${memberId}" style="min-width: 195px; font-size: 0.85rem;"
-            onchange="onExtraMemberPersonaChange('${memberId}', this.value)">
+          <select class="form-select" id="tts-voice-persona-${memberId}" data-role="persona" style="min-width: 195px; font-size: 0.85rem;">
             ${personaOptionsHtml}
           </select>
         </div>
 
         <div class="font-size-controls">
           <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 0.3rem;">Font Size:</span>
-          <button class="control-btn" onclick="adjustExtraMemberFontSize('${memberId}', -2)" title="Smaller Text">A-</button>
-          <button class="control-btn" onclick="resetExtraMemberFontSize('${memberId}')" title="Reset Font">A</button>
-          <button class="control-btn" onclick="adjustExtraMemberFontSize('${memberId}', 2)" title="Larger Text">A+</button>
+          <button class="control-btn" data-action="font-down" title="Smaller Text">A-</button>
+          <button class="control-btn" data-action="font-reset" title="Reset Font">A</button>
+          <button class="control-btn" data-action="font-up" title="Larger Text">A+</button>
         </div>
 
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <button class="control-btn" id="btn-audience-mute-${memberId}" onclick="toggleExtraMemberMute('${memberId}')" aria-pressed="true"
+          <button class="control-btn" id="btn-audience-mute-${memberId}" data-action="toggle-mute" aria-pressed="true"
             title="Turn translated audio on or off"
             style="width: auto; padding: 0 0.85rem; gap: 0.4rem; font-size: 0.82rem; background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45);">
             🔇 Audio: OFF
           </button>
           <label for="audience-volume-slider-${memberId}" style="font-size: 0.8rem; color: var(--text-secondary);">Vol:</label>
-          <input type="range" id="audience-volume-slider-${memberId}" min="0" max="100" value="100"
-            oninput="onExtraMemberVolumeChange('${memberId}', this.value)" aria-label="${escapeHtml(label)} audio volume"
+          <input type="range" id="audience-volume-slider-${memberId}" data-role="volume" min="0" max="100" value="100"
+            aria-label="${escapeHtml(label)} audio volume"
             style="width: 90px; accent-color: var(--primary); cursor: pointer;">
           <span id="audience-volume-label-${memberId}" style="font-size: 0.78rem; color: var(--text-secondary); min-width: 34px; text-align: right;">100%</span>
         </div>
@@ -1488,22 +2055,34 @@ function addAudienceMember() {
             </h2>
             <p style="font-size: 0.8rem; color: var(--text-secondary);">Real-time speech transcription &amp; instant translation feed</p>
           </div>
-          <button class="btn-copy" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="closeAudienceMember('${memberId}')">✕ Close Window</button>
+          <div class="member-window-actions">
+            <button type="button" class="btn-copy hide-when-popped" data-action="popout" title="Open this page in its own window">↗ Pop Out</button>
+            <button type="button" class="btn-copy show-when-popped" data-action="dock" title="Bring this page back into the Audience View">⤓ Return to Audience View</button>
+            <button type="button" class="btn-copy" data-action="close">✕ Close Window</button>
+          </div>
         </div>
+        <div class="popout-status" role="status" style="display: none;"></div>
 
         <div class="live-stream-box" id="listener-stream-box-${memberId}">
-          <div class="speech-block">
-            <div class="speech-meta">
-              <span class="timestamp">READY</span>
-              <span>${escapeHtml(label.toUpperCase())}</span>
-            </div>
-            <div class="speech-original">Waiting for pastor sermon stream...</div>
-            <div class="speech-translation" style="font-size: 1.35rem;">Listening for live translation...</div>
-          </div>
+          <div class="stream-awaiting-prompt" role="status" lang="${BCP47_LANG_MAP[member.lang] || 'en-US'}">${escapeHtml(getAwaitingPromptText(member.lang))}</div>
         </div>
       </div>
     `;
     pagesHost.appendChild(pageEl);
+
+    // Keep direct element references: lookups must work whether the page is docked or in a pop-out window
+    member.els = {
+      page: pageEl,
+      stream: pageEl.querySelector(`#listener-stream-box-${memberId}`),
+      flag: pageEl.querySelector(`#listener-flag-${memberId}`),
+      langSelect: pageEl.querySelector(`#listener-language-select-${memberId}`),
+      personaSelect: pageEl.querySelector(`#tts-voice-persona-${memberId}`),
+      muteBtn: pageEl.querySelector(`#btn-audience-mute-${memberId}`),
+      volSlider: pageEl.querySelector(`#audience-volume-slider-${memberId}`),
+      volLabel: pageEl.querySelector(`#audience-volume-label-${memberId}`),
+      popoutStatus: pageEl.querySelector('.popout-status')
+    };
+    wireAudienceMemberPage(pageEl, memberId);
   }
 
   selectAudienceMember(memberId);
@@ -1512,51 +2091,154 @@ function addAudienceMember() {
 }
 
 /* Append Speech Block to Congregation View (Base + all open Audience Member pages simultaneously) */
-async function appendTranslationToListener(text, lang, originalText = '', timestamp = '', model = '', skipAudio = false) {
+// Per-page TTS chains keep read-aloud audio in spoken order even when translations finish out of order.
+const audiencePageTTSChains = new Map();
+
+function getOpenAudiencePages() {
+  const pages = [];
+
+  const baseContainer = document.getElementById('listener-stream-box');
+  if (baseContainer) {
+    const listenerLangSelect = document.getElementById('listener-language-select');
+    pages.push({
+      id: 'base',
+      container: baseContainer,
+      lang: (listenerLangSelect && listenerLangSelect.value) || currentTargetLang || 'en',
+      fontSize: null, // base page follows the global --subtitle-font-size
+      canSpeak: () => !isAudienceMuted,
+      ttsOptions: () => ({})
+    });
+  }
+
+  extraAudienceMembers.forEach((member) => {
+    const container = member.els && member.els.stream; // may live in a pop-out window
+    if (!container) return;
+    pages.push({
+      id: member.id,
+      container,
+      lang: member.lang || 'en',
+      fontSize: member.fontSize,
+      canSpeak: () => extraAudienceMembers.get(member.id) === member && !member.isMuted,
+      ttsOptions: () => ({ personaOverride: member.persona, volumeOverride: member.volume })
+    });
+  });
+
+  return pages;
+}
+
+// Resolve the text a page should show for one sermon phrase in the page's chosen language.
+// Always translates from the pastor's ORIGINAL words (not from another translation).
+function resolveAudienceText(sourceText, sourceLang, originalText, targetLang, model) {
+  if (!targetLang || !sourceLang || targetLang === sourceLang) {
+    return Promise.resolve(sourceText);
+  }
+  return translateTextWithAI(originalText || sourceText, targetLang, model).catch(() => sourceText);
+}
+
+// Write a resolved translation into a block, unless the viewer has since switched that page to another language.
+function fillAudienceBlock(block, requestedLang, displayText) {
+  if (block.dataset.lang !== requestedLang) return false; // stale result — page language changed meanwhile
+  const translationEl = block.querySelector('.speech-translation');
+  if (translationEl) {
+    translationEl.textContent = displayText;
+    translationEl.classList.remove('is-pending');
+    translationEl.hidden = false;
+  }
+  return true;
+}
+
+function appendTranslationToListener(text, lang, originalText = '', timestamp = '', model = '', skipAudio = false) {
   const ts = timestamp || new Date().toLocaleTimeString();
   const mdl = model || currentTranslationModel;
 
-  // 1. Update Base Audience page
-  const updateBasePromise = (async () => {
-    const container = document.getElementById('listener-stream-box');
-    if (!container) return;
+  const pageTasks = getOpenAudiencePages().map((page) => {
+    const needsTranslation = Boolean(page.lang && lang && page.lang !== lang);
 
-    const listenerLangSelect = document.getElementById('listener-language-select');
-    const listenerLang = (listenerLangSelect && listenerLangSelect.value) || currentTargetLang || lang || 'en';
+    // 1. Insert the block synchronously so every page keeps the sermon's spoken order.
+    //    The block remembers its source so it can be re-translated if the viewer changes language later.
+    const block = createSpeechBlockElement(ts, mdl, originalText, needsTranslation ? '' : text, page.fontSize);
+    block.dataset.sourceText = text || '';
+    block.dataset.sourceLang = lang || '';
+    block.dataset.original = originalText || '';
+    block.dataset.model = mdl;
+    block.dataset.lang = page.lang;
+    if (needsTranslation) {
+      // No status text in the audience space: the translation line stays hidden until it is ready
+      const translationEl = block.querySelector('.speech-translation');
+      if (translationEl) {
+        translationEl.classList.add('is-pending');
+        translationEl.hidden = true;
+      }
+    }
+    removeAwaitingPrompt(page.container);
+    page.container.appendChild(block);
+    page.container.scrollTop = page.container.scrollHeight;
 
-    let displayText = text;
-    if (listenerLang && lang && listenerLang !== lang) {
-      displayText = await translateTextWithAI(originalText || text, listenerLang, mdl);
+    // 2. Resolve this page's language (in parallel across pages; shared languages share one request)
+    const requestedLang = page.lang;
+    const displayPromise = resolveAudienceText(text, lang, originalText, requestedLang, mdl).then((displayText) => {
+      const filled = fillAudienceBlock(block, requestedLang, displayText);
+      if (page.container.isConnected) page.container.scrollTop = page.container.scrollHeight;
+      return filled ? displayText : null;
+    });
+
+    // 3. Queue read-aloud audio in order for this page (only the page currently on screen speaks)
+    if (!skipAudio) {
+      const prevChain = audiencePageTTSChains.get(page.id) || Promise.resolve();
+      const chain = prevChain.then(() => displayPromise).then((displayText) => {
+        if (displayText === null) return; // language switched mid-flight; don't read the outdated text
+        if (isAudiencePageAudible(page.id) && page.canSpeak()) {
+          enqueueTTS(displayText, requestedLang, page.ttsOptions());
+        }
+      }).catch(() => {});
+      audiencePageTTSChains.set(page.id, chain);
     }
 
-    container.appendChild(createSpeechBlockElement(ts, mdl, originalText, displayText));
-    container.scrollTop = container.scrollHeight;
+    return displayPromise;
+  });
 
-    if (!skipAudio && currentActiveView === 'listener' && activeAudienceMemberId === 'base' && isTTSAudioActive && !isAudienceMuted) {
-      enqueueTTS(displayText, listenerLang);
-    }
-  })();
+  return Promise.all(pageTasks);
+}
 
-  // 2. Simultaneously update every open additional Audience Member page
-  const extraPromises = Array.from(extraAudienceMembers.values()).map(async (member) => {
-    const memberContainer = document.getElementById(`listener-stream-box-${member.id}`);
-    if (!memberContainer) return;
+/* Re-translate everything already shown on one audience page after its viewer picks a new language,
+   so the whole livestream matches the selected language (not just phrases spoken after the switch). */
+const AUDIENCE_RETRANSLATE_CONCURRENCY = 3;
 
-    const memberLang = member.lang || 'en';
-    let memberText = text;
-    if (memberLang && lang && memberLang !== lang) {
-      memberText = await translateTextWithAI(originalText || text, memberLang, mdl);
-    }
+function retranslateAudienceStream(containerOrId, newLang) {
+  const container = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+  if (!container || !newLang) return Promise.resolve();
+  updateAwaitingPrompt(container, newLang);
 
-    memberContainer.appendChild(createSpeechBlockElement(ts, mdl, originalText, memberText, member.fontSize));
-    memberContainer.scrollTop = memberContainer.scrollHeight;
+  const blocks = Array.from(container.querySelectorAll('.speech-block'))
+    .filter(block => block.dataset.sourceLang && block.dataset.lang !== newLang);
 
-    if (!skipAudio && currentActiveView === 'listener' && activeAudienceMemberId === member.id && isTTSAudioActive && !member.isMuted) {
-      enqueueTTS(memberText, memberLang, { personaOverride: member.persona, volumeOverride: member.volume });
+  // Mark every affected block immediately so nothing on screen claims to be in the old language
+  blocks.forEach((block) => {
+    block.dataset.lang = newLang;
+    const sourceIsTarget = block.dataset.sourceLang === newLang;
+    const translationEl = block.querySelector('.speech-translation');
+    if (sourceIsTarget) {
+      fillAudienceBlock(block, newLang, block.dataset.sourceText);
+    } else if (translationEl) {
+      translationEl.textContent = '';
+      translationEl.classList.add('is-pending');
+      translationEl.hidden = true;
     }
   });
 
-  await Promise.all([updateBasePromise, ...extraPromises]);
+  // Newest (visible) phrases first, with limited concurrency to respect API rate limits
+  const queue = blocks.filter(block => block.dataset.sourceLang !== newLang).reverse();
+  const worker = async () => {
+    while (queue.length > 0) {
+      const block = queue.shift();
+      if (block.dataset.lang !== newLang) continue; // language changed again meanwhile
+      const displayText = await resolveAudienceText(
+        block.dataset.sourceText, block.dataset.sourceLang, block.dataset.original, newLang, block.dataset.model
+      );
+      fillAudienceBlock(block, newLang, displayText);
+    }
+  };
+  return Promise.all(Array.from({ length: AUDIENCE_RETRANSLATE_CONCURRENCY }, worker));
 }
 
 /* Web Speech & Realtime Accent Synthesis (TTS for Listeners) */
@@ -1845,7 +2527,7 @@ async function updateTTSStatusUI(badgeText, badgeBg, badgeColor, detailText, aud
     // Play via standalone Audio instance and resolve when finished to prevent overlap
     const audio = new Audio(audioUrl);
     const resolvedVol = typeof ttsOptions.volumeOverride === 'number' ? ttsOptions.volumeOverride : audienceVolume;
-    audio.volume = currentActiveView === 'listener' ? resolvedVol : 1.0;
+    audio.volume = (currentActiveView === 'listener' || typeof ttsOptions.volumeOverride === 'number') ? resolvedVol : 1.0;
     activeAudioElement = audio;
     await routeAudioElement(audio);
 
@@ -1897,7 +2579,7 @@ async function synthesizeWithGoogleTTS(text, langCode, apiKey, preferCloudNeural
 
   // Helper 1: Try Google Cloud Text-to-Speech v1 REST API
   const tryCloudTTS = async () => {
-    const res = await fetchWithTimeout(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`, {
+    const res = await liveApiFetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1943,7 +2625,7 @@ async function synthesizeWithGoogleTTS(text, langCode, apiKey, preferCloudNeural
 
     for (const ep of ttsEndpoints) {
       try {
-        const res = await fetchWithTimeout(ep.url, {
+        const res = await liveApiFetch(ep.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2058,7 +2740,7 @@ function speakBrowserNativeTTS(text, targetLang, startTime = null, ttsOptions = 
 
     utterance.lang = bcp47Lang;
     const resolvedVol = typeof ttsOptions.volumeOverride === 'number' ? ttsOptions.volumeOverride : audienceVolume;
-    utterance.volume = currentActiveView === 'listener' ? resolvedVol : 1.0;
+    utterance.volume = (currentActiveView === 'listener' || typeof ttsOptions.volumeOverride === 'number') ? resolvedVol : 1.0;
     utterance.onend = () => { lastTTSEndTime = Date.now(); resolve(); };
     utterance.onerror = () => { lastTTSEndTime = Date.now(); resolve(); };
     window.speechSynthesis.speak(utterance);
@@ -2066,7 +2748,7 @@ function speakBrowserNativeTTS(text, targetLang, startTime = null, ttsOptions = 
     if (startTime !== null && selectedVoiceModel === 'browser-native') {
       const elapsedMs = Math.round(performance.now() - startTime);
       updateTTSStatusUI(
-        '🔊 Browser Native TTS',
+        'Browser Native TTS',
         'rgba(20, 184, 166, 0.2)',
         '#14b8a6',
         `${preferredVoice ? preferredVoice.name : utterance.lang} • ${elapsedMs}ms`
@@ -2078,8 +2760,8 @@ function speakBrowserNativeTTS(text, targetLang, startTime = null, ttsOptions = 
 async function speakTextTTS(text, langCode, forceApiTest = false, ttsOptions = {}) {
   const startTime = performance.now();
   const targetLang = langCode || currentTargetLang || 'en';
-  const geminiKey = apiKeysStore.gemini || userApiKey;
-  const elevenKey = apiKeysStore.elevenlabs;
+  const geminiKey = getServiceApiKey('gemini');
+  const elevenKey = getServiceApiKey('elevenlabs');
 
   // 1. Live Google Gemini / Cloud TTS API Synthesis
   if ((selectedVoiceModel === 'gemini-live' || selectedVoiceModel === 'gcloud-neural' || forceApiTest) && selectedVoiceModel !== 'browser-native' && selectedVoiceModel !== 'elevenlabs-accent') {
@@ -2089,7 +2771,7 @@ async function speakTextTTS(text, langCode, forceApiTest = false, ttsOptions = {
         const result = await synthesizeWithGoogleTTS(text, targetLang, geminiKey, selectedVoiceModel === 'gcloud-neural', ttsOptions.personaOverride);
         const elapsedMs = Math.round(performance.now() - startTime);
         await updateTTSStatusUI(
-          '⚡ Live API Audio',
+          'Live API Audio',
           'rgba(34, 197, 94, 0.2)',
           '#4ade80',
           `${result.provider} • ${elapsedMs}ms`,
@@ -2102,12 +2784,19 @@ async function speakTextTTS(text, langCode, forceApiTest = false, ttsOptions = {
       } catch (err) {
         console.warn("Google TTS API error, falling back to browser speech synthesis:", err);
         updateTTSStatusUI(
-          '⚠️ API Fallback (Browser TTS)',
+          'API Fallback (Browser TTS)',
           'rgba(245, 158, 11, 0.2)',
           '#f59e0b',
           `${err.message.slice(0, 90)}`
         );
       }
+    } else if (forceApiTest && isTestDialogueState()) {
+      updateTTSStatusUI(
+        'Test State 1 (Browser Fallback)',
+        'rgba(245, 158, 11, 0.2)',
+        '#f59e0b',
+        'Test harness not loaded (tests/ files missing); live TTS APIs are off in Test State 1'
+      );
     } else if (forceApiTest) {
       updateTTSStatusUI(
         'Missing Gemini Key (Browser Fallback)',
@@ -2122,7 +2811,7 @@ async function speakTextTTS(text, langCode, forceApiTest = false, ttsOptions = {
   if (selectedVoiceModel === 'elevenlabs-accent' && elevenKey) {
     updateTTSStatusUI('Synthesizing ElevenLabs...', 'rgba(99, 102, 241, 0.3)', '#818cf8', 'Calling ElevenLabs API...');
     try {
-      const res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM', {
+      const res = await liveApiFetch('https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM', {
         method: 'POST',
         headers: {
           'xi-api-key': elevenKey,
@@ -2132,13 +2821,13 @@ async function speakTextTTS(text, langCode, forceApiTest = false, ttsOptions = {
           text,
           model_id: 'eleven_multilingual_v2'
         })
-      });
+      }, 15000);
       if (res.ok) {
         const audioBlob = await res.blob();
         const audioUrl = URL.createObjectURL(audioBlob);
         const elapsedMs = Math.round(performance.now() - startTime);
         await updateTTSStatusUI(
-          '⚡ ElevenLabs Live Audio',
+          'ElevenLabs Live Audio',
           'rgba(34, 197, 94, 0.2)',
           '#4ade80',
           `ElevenLabs Multilingual v2 • ${elapsedMs}ms`,
@@ -2164,14 +2853,19 @@ function onPrimaryTargetChange(lang) {
   if (listenerSelect) listenerSelect.value = lang;
   const flagEl = document.getElementById('listener-flag');
   if (flagEl) flagEl.innerText = FLAG_MAP[lang] || '🌐';
+  renderTestDialogueUI(); // "Expected" translation follows the target language
+  return retranslateAudienceStream('listener-stream-box', lang);
 }
 
 function onListenerLangChange(lang) {
+  if (currentTargetLang !== lang && audioFocusMemberId === 'base') stopAllTTSPlayback(); // drop old-language audio
   currentTargetLang = lang;
   const primarySelect = document.getElementById('primary-target-lang');
   if (primarySelect) primarySelect.value = lang;
   const flagEl = document.getElementById('listener-flag');
   if (flagEl) flagEl.innerText = FLAG_MAP[lang] || '🌐';
+  renderTestDialogueUI(); // "Expected" translation follows the target language
+  return retranslateAudienceStream('listener-stream-box', lang);
 }
 
 /* Font Size Adjustments for Accessibility */
@@ -2192,14 +2886,243 @@ function setTheme(themeName) {
     document.body.classList.add(`theme-${themeName}`);
   }
   currentTheme = themeName;
+  extraAudienceMembers.forEach((member) => {
+    if (member.popup) syncPopoutTheme(member.popup.win);
+  });
 }
 
-/* Demo Phrase Simulation */
+/* Demo Phrase Simulation (a Test dialogue function: Test State 1 only) */
 function insertSampleSermonPhrase() {
+  if (!isTestDialogueState()) return;
   unlockAudioPlayback();
   const phrase = sampleSermonPhrases[demoPhraseIndex];
   demoPhraseIndex = (demoPhraseIndex + 1) % sampleSermonPhrases.length;
   processSpokenText(phrase);
+}
+
+/* ---------- Test State 1: Test Dialogue replay ----------
+   Plays the scripted sermon from tests/sermon_dialogue.py through the live pipeline (processSpokenText),
+   exactly as if the pastor spoke each line, so every Pastor and Audience view can be checked against the
+   script's expected translations. Controlled from the Pastor Dashboard panel and the floating dock. */
+const TEST_DIALOGUE_MIN_GAP_MS = 800;
+const testDialogue = {
+  status: 'idle',   // idle | loading | ready | unavailable
+  source: '',       // 'server' (mock server, live from sermon_dialogue.py) | 'standalone' (sermon_dialogue.json)
+  metadata: {},
+  segments: [],
+  nextIndex: 0,     // index of the next line to send
+  lastSent: null,   // most recently sent segment
+  playing: false,
+  speed: 1,
+  timer: null,
+  runId: 0,
+  loadPromise: null
+};
+
+function loadTestDialogue() {
+  if (!isTestDialogueState()) return Promise.resolve(null);
+  if (testDialogue.loadPromise) return testDialogue.loadPromise;
+
+  testDialogue.status = 'loading';
+  renderTestDialogueUI();
+  testDialogue.loadPromise = ensureTestHarness().then((data) => {
+    const harness = window.SermonTestHarness;
+    if (data && Array.isArray(data.segments) && data.segments.length > 0) {
+      testDialogue.status = 'ready';
+      testDialogue.source = harness ? harness.mode : '';
+      testDialogue.metadata = data.metadata || {};
+      testDialogue.segments = data.segments;
+    } else {
+      testDialogue.status = 'unavailable';
+    }
+    renderTestDialogueUI();
+    return testDialogue.status === 'ready' ? data : null;
+  });
+  return testDialogue.loadPromise;
+}
+
+function getTestDialogueExpected(segment, lang) {
+  const translations = (segment && segment.translations) || {};
+  return translations[lang] || translations.en || '';
+}
+
+/* Fill the Pastor's Sermon Context fields from the Test dialogue metadata */
+function applyTestDialogueContext(options = {}) {
+  if (!isTestDialogueState() || testDialogue.status !== 'ready') return;
+  const meta = testDialogue.metadata;
+  const f = getTranslationContextFields();
+  const values = {
+    topic: meta.title || '',
+    terms: meta.key_terms || '',
+    context: [meta.scripture, meta.context].filter(Boolean).join(' — ')
+  };
+  Object.entries(values).forEach(([field, value]) => {
+    const el = f[field];
+    if (el && (!options.onlyEmpty || !el.value.trim())) el.value = value;
+  });
+  onTranslationContextChange();
+}
+
+async function sendNextTestDialogueLine() {
+  if (!isTestDialogueState()) return false;
+  await loadTestDialogue();
+  if (testDialogue.status !== 'ready' || testDialogue.nextIndex >= testDialogue.segments.length) return false;
+  const segment = testDialogue.segments[testDialogue.nextIndex];
+  testDialogue.nextIndex += 1;
+  testDialogue.lastSent = segment;
+  renderTestDialogueUI();
+  unlockAudioPlayback();
+  await processSpokenText(segment.source_text);
+  return true;
+}
+
+async function playTestDialogue() {
+  if (!isTestDialogueState()) return;
+  await loadTestDialogue();
+  if (testDialogue.status !== 'ready' || testDialogue.playing) return;
+  if (testDialogue.nextIndex >= testDialogue.segments.length) {
+    testDialogue.nextIndex = 0; // finished: Play starts the dialogue again
+    testDialogue.lastSent = null;
+  }
+  applyTestDialogueContext({ onlyEmpty: true });
+  testDialogue.playing = true;
+  const runId = ++testDialogue.runId;
+  renderTestDialogueUI();
+
+  const isCurrentRun = () => testDialogue.playing && runId === testDialogue.runId && isTestDialogueState();
+  const runNext = async () => {
+    testDialogue.timer = null;
+    if (!isCurrentRun()) return;
+    const segment = testDialogue.segments[testDialogue.nextIndex];
+    await sendNextTestDialogueLine();
+    if (!isCurrentRun()) return;
+    if (testDialogue.nextIndex >= testDialogue.segments.length) {
+      testDialogue.playing = false; // reached the end of the script
+      renderTestDialogueUI();
+      return;
+    }
+    const gapMs = Math.max(TEST_DIALOGUE_MIN_GAP_MS, Math.round((segment.delay_sec || 2.5) * 1000)) / testDialogue.speed;
+    testDialogue.timer = setTimeout(runNext, gapMs);
+  };
+  runNext();
+}
+
+function pauseTestDialogue() {
+  testDialogue.runId += 1;
+  if (testDialogue.timer) clearTimeout(testDialogue.timer);
+  testDialogue.timer = null;
+  if (testDialogue.playing) {
+    testDialogue.playing = false;
+    renderTestDialogueUI();
+  }
+}
+
+function toggleTestDialoguePlayback() {
+  if (testDialogue.playing) {
+    pauseTestDialogue();
+  } else {
+    playTestDialogue();
+  }
+}
+
+/* Manual step: pauses auto-play and sends exactly one line */
+function stepTestDialogue() {
+  pauseTestDialogue();
+  return sendNextTestDialogueLine();
+}
+
+function restartTestDialogue() {
+  pauseTestDialogue();
+  testDialogue.nextIndex = 0;
+  testDialogue.lastSent = null;
+  renderTestDialogueUI();
+}
+
+/* Jump so the next line sent is line `lineNumber` (1-based) */
+function jumpTestDialogue(lineNumber) {
+  if (testDialogue.status !== 'ready') return;
+  pauseTestDialogue();
+  const n = parseInt(lineNumber, 10);
+  if (Number.isNaN(n)) return;
+  testDialogue.nextIndex = Math.max(0, Math.min(testDialogue.segments.length - 1, n - 1));
+  renderTestDialogueUI();
+}
+
+function jumpTestDialogueFromInput() {
+  const input = document.getElementById('test-dialogue-jump-input');
+  if (input) jumpTestDialogue(input.value);
+}
+
+function setTestDialogueSpeed(value) {
+  const speed = parseFloat(value);
+  testDialogue.speed = speed > 0 ? speed : 1;
+  renderTestDialogueUI();
+}
+
+function describeTestDialogueSegment(segment) {
+  return segment ? `#${segment.id} · ${segment.phase}` : '';
+}
+
+function renderTestDialogueUI() {
+  if (typeof document === 'undefined') return;
+  const { status, segments, nextIndex, lastSent, playing, metadata } = testDialogue;
+  const total = segments.length;
+  const ready = status === 'ready' && isTestDialogueState();
+  const finished = ready && nextIndex >= total;
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+
+  const statusText = {
+    idle: 'Select Test State 1 to load the Test dialogue.',
+    loading: 'Loading Test dialogue…',
+    ready: `${total} scripted lines · ${testDialogue.source === 'server'
+      ? 'mock server (live from tests/sermon_dialogue.py)'
+      : 'tests/sermon_dialogue.json'}`,
+    unavailable: 'Test dialogue not found. Run python3 tests/mock_server.py, or generate tests/sermon_dialogue.json with python3 tests/sermon_dialogue.py --write-json.'
+  }[status];
+  setText('test-dialogue-status', statusText);
+  const statusEl = document.getElementById('test-dialogue-status');
+  if (statusEl) statusEl.classList.toggle('is-error', status === 'unavailable');
+
+  setText('test-dialogue-title', ready ? (metadata.title || 'Test dialogue') : 'Test dialogue');
+  setText('test-dialogue-meta', ready ? [metadata.speaker, metadata.scripture].filter(Boolean).join(' · ') : '');
+
+  const sentCount = ready ? nextIndex : 0;
+  const progressLabel = ready
+    ? (finished ? `Finished · ${total} / ${total}` : `Line ${sentCount} / ${total}${playing ? ' · playing' : ''}`)
+    : '—';
+  setText('test-dialogue-progress-label', progressLabel);
+  setText('test-dialogue-dock-progress', ready ? (finished ? `Done ${total}/${total}` : `${sentCount}/${total}`) : '—');
+  const bar = document.getElementById('test-dialogue-progress-fill');
+  if (bar) bar.style.width = ready && total ? `${(sentCount / total) * 100}%` : '0%';
+
+  const lang = currentTargetLang || 'en';
+  setText('test-dialogue-current-label', lastSent ? `Last sent ${describeTestDialogueSegment(lastSent)}` : 'Last sent');
+  setText('test-dialogue-current-source', lastSent ? lastSent.source_text : 'Nothing sent yet.');
+  setText('test-dialogue-current-expected', lastSent
+    ? `Expected (${lang.toUpperCase()}): ${getTestDialogueExpected(lastSent, lang)}` : '');
+  const nextSegment = ready && !finished ? segments[nextIndex] : null;
+  setText('test-dialogue-next-label', nextSegment ? `Next ${describeTestDialogueSegment(nextSegment)}` : 'Next');
+  setText('test-dialogue-next-source', nextSegment ? nextSegment.source_text : (finished ? 'End of the Test dialogue. Press Play to start again.' : '—'));
+
+  const playLabel = playing ? '⏸ Pause' : (finished ? '↻ Play Again' : '▶ Play');
+  ['btn-test-dialogue-play', 'btn-test-dialogue-dock-play'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.textContent = playLabel;
+    btn.disabled = !ready;
+    btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+  });
+  ['btn-test-dialogue-step', 'btn-test-dialogue-dock-step'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = !ready || finished;
+  });
+  ['btn-test-dialogue-restart', 'btn-test-dialogue-context', 'btn-test-dialogue-jump', 'test-dialogue-jump-input', 'test-dialogue-speed']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = !ready;
+    });
+  const jumpInput = document.getElementById('test-dialogue-jump-input');
+  if (jumpInput && ready) jumpInput.max = String(total);
 }
 
 /* Transcript Export Functions (TXT & SRT) */
@@ -2238,23 +3161,23 @@ function exportTranscript(format) {
 }
 
 function clearStream() {
+  streamEpoch += 1;
   transcriptHistory = [];
   try { localStorage.removeItem('sermon_transcript_history'); } catch (e) {}
   stopAllTTSPlayback();
-  const clearedHtml = `
-    <div class="speech-block">
-      <div class="speech-meta"><span class="timestamp">CLEARED</span><span>READY</span></div>
-      <div class="speech-original">Stream cleared. Ready for pastor input.</div>
-      <div class="speech-translation" style="font-size: var(--subtitle-font-size, 1.35rem);">Transmisión borrada. Listo para el pastor.</div>
-    </div>
-  `;
+
+  // Pastor stream returns to blank (no notices)
   const speakerBox = document.getElementById('speaker-stream-box');
-  if (speakerBox) speakerBox.innerHTML = clearedHtml;
-  const listenerBox = document.getElementById('listener-stream-box');
-  if (listenerBox) listenerBox.innerHTML = clearedHtml;
+  if (speakerBox) speakerBox.innerHTML = '';
+
+  // Audience spaces return to the one-line prompt, each in its viewer's selected language
+  const listenerLangSelect = document.getElementById('listener-language-select');
+  showAwaitingPrompt(
+    document.getElementById('listener-stream-box'),
+    (listenerLangSelect && listenerLangSelect.value) || currentTargetLang || 'en'
+  );
   extraAudienceMembers.forEach((member) => {
-    const extraBox = document.getElementById(`listener-stream-box-${member.id}`);
-    if (extraBox) extraBox.innerHTML = clearedHtml;
+    showAwaitingPrompt(member.els && member.els.stream, member.lang);
   });
 }
 

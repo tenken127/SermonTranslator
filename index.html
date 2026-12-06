@@ -67,10 +67,16 @@
       </button>
     </nav>
 
-    <!-- Live Broadcast Status Indicator -->
-    <div class="broadcast-status-pill" id="broadcast-pill">
-      <span class="status-dot"></span>
-      <span id="broadcast-text">Offline</span>
+    <div class="header-status-group">
+      <!-- App State Indicator (shown in Test State 1 / Test State 2; Production shows no badge) -->
+      <span class="app-state-badge" id="app-state-badge" data-app-state-only="test1 test2" hidden
+        role="status" aria-live="polite"></span>
+
+      <!-- Live Broadcast Status Indicator -->
+      <div class="broadcast-status-pill" id="broadcast-pill">
+        <span class="status-dot"></span>
+        <span id="broadcast-text">Offline</span>
+      </div>
     </div>
   </header>
 
@@ -133,6 +139,68 @@
                 <option value="ru">🇷🇺 Russian (Русский)</option>
               </select>
             </div>
+          </div>
+
+          <!-- Test State 1: Test Dialogue replay (hidden in Test State 2 / Production) -->
+          <div class="glass-card test-dialogue-panel" id="test-dialogue-panel" data-app-state-only="test1" hidden>
+            <h2 class="card-title" style="margin-bottom: 0.35rem;">
+              🧪 Test Dialogue
+              <span class="badge-tag test-state-tag">Test State 1</span>
+            </h2>
+            <p class="test-dialogue-status" id="test-dialogue-status" role="status">Loading Test dialogue…</p>
+
+            <div class="test-dialogue-heading">
+              <div class="test-dialogue-title" id="test-dialogue-title">Test dialogue</div>
+              <div class="test-dialogue-meta" id="test-dialogue-meta"></div>
+            </div>
+
+            <div class="test-dialogue-progress" aria-hidden="true">
+              <div class="test-dialogue-progress-fill" id="test-dialogue-progress-fill"></div>
+            </div>
+            <div class="test-dialogue-progress-label" id="test-dialogue-progress-label">—</div>
+
+            <div class="test-dialogue-controls">
+              <button type="button" class="action-btn test-dialogue-primary" id="btn-test-dialogue-play"
+                onclick="toggleTestDialoguePlayback()" aria-pressed="false" disabled>▶ Play</button>
+              <button type="button" class="action-btn" id="btn-test-dialogue-step" onclick="stepTestDialogue()"
+                title="Send the next scripted line" disabled>⏭ Next Line</button>
+              <button type="button" class="action-btn" id="btn-test-dialogue-restart" onclick="restartTestDialogue()"
+                title="Go back to line 1" disabled>⏮ Restart</button>
+            </div>
+
+            <div class="test-dialogue-settings">
+              <label class="test-dialogue-field">
+                <span>Speed</span>
+                <select class="form-select" id="test-dialogue-speed" onchange="setTestDialogueSpeed(this.value)" disabled>
+                  <option value="1" selected>1× (script timing)</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                  <option value="8">8×</option>
+                </select>
+              </label>
+              <label class="test-dialogue-field">
+                <span>Jump to line</span>
+                <span class="test-dialogue-jump">
+                  <input type="number" class="form-input" id="test-dialogue-jump-input" min="1" value="1"
+                    onkeydown="if (event.key === 'Enter') jumpTestDialogueFromInput()" disabled>
+                  <button type="button" class="btn-copy" id="btn-test-dialogue-jump" onclick="jumpTestDialogueFromInput()"
+                    disabled>Go</button>
+                </span>
+              </label>
+            </div>
+
+            <div class="test-dialogue-line">
+              <div class="test-dialogue-line-label" id="test-dialogue-current-label">Last sent</div>
+              <div class="test-dialogue-line-source" id="test-dialogue-current-source">Nothing sent yet.</div>
+              <div class="test-dialogue-line-expected" id="test-dialogue-current-expected"></div>
+            </div>
+            <div class="test-dialogue-line">
+              <div class="test-dialogue-line-label" id="test-dialogue-next-label">Next</div>
+              <div class="test-dialogue-line-source" id="test-dialogue-next-source">—</div>
+            </div>
+
+            <button type="button" class="btn-copy" id="btn-test-dialogue-context" onclick="applyTestDialogueContext()"
+              style="width: 100%; margin-top: 0.75rem;" disabled>📖 Load Sermon Context from Test Dialogue</button>
           </div>
 
           <!-- Room Code & QR Share -->
@@ -223,7 +291,8 @@
               </div>
 
               <div class="toolbar-actions">
-                <button class="action-btn" onclick="insertSampleSermonPhrase()" title="Simulate Pastor Speech Input">
+                <button class="action-btn" id="btn-demo-audio" onclick="insertSampleSermonPhrase()"
+                  title="Simulate Pastor Speech Input (Test State 1)" data-app-state-only="test1" hidden>
                   <svg viewBox="0 0 24 24">
                     <polygon points="5 3 19 12 5 21 5 3" />
                   </svg>
@@ -255,21 +324,8 @@
             </div>
 
             <!-- Live Output Stream Box -->
-            <div class="live-stream-box" id="speaker-stream-box">
-              <!-- Dynamic blocks inserted here -->
-              <div class="speech-block">
-                <div class="speech-meta">
-                  <span class="timestamp">10:00:00 AM</span>
-                  <span>SYSTEM READY</span>
-                </div>
-                <div class="speech-original">
-                  Bienvenidos al servicio de hoy. Abran sus Biblias en el Libro de los Salmos.
-                </div>
-                <div class="speech-translation">
-                  Welcome to today's service. Turn your Bibles to the Book of Psalms.
-                </div>
-              </div>
-            </div>
+            <!-- Starts blank: only sermon content (Demo Audio / microphone) is ever shown here -->
+            <div class="live-stream-box" id="speaker-stream-box"></div>
 
             <!-- Interim typing indicator -->
             <div class="live-interim-text" id="interim-indicator" style="display: none;">
@@ -380,18 +436,7 @@
             </div>
 
             <div class="live-stream-box" id="listener-stream-box">
-              <div class="speech-block">
-                <div class="speech-meta">
-                  <span class="timestamp">10:00:00 AM</span>
-                  <span>SYSTEM READY</span>
-                </div>
-                <div class="speech-original">
-                  Bienvenidos al servicio de hoy. Abran sus Biblias en el Libro de los Salmos.
-                </div>
-                <div class="speech-translation" style="font-size: var(--subtitle-font-size, 1.35rem);">
-                  Welcome to today's service. Turn your Bibles to the Book of Psalms.
-                </div>
-              </div>
+              <div class="stream-awaiting-prompt" lang="en-US" role="status">Awaiting live stream</div>
             </div>
           </div>
         </div>
@@ -436,10 +481,6 @@
         <!-- Security Guarantee Banner -->
         <div
           style="background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: var(--radius-md); padding: 1rem 1.25rem; display: flex; align-items: center; gap: 1rem;">
-          <svg viewBox="0 0 24 24"
-            style="width: 28px; height: 28px; stroke: var(--primary-light); fill: none; stroke-width: 2; flex-shrink: 0;">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          </svg>
           <div style="font-size: 0.85rem; color: var(--text-primary);">
             <strong>Client-Side Encryption Security:</strong> All API keys are encrypted and stored exclusively in your
             browser's secure local storage (`localStorage`). Keys are only sent directly to official service endpoints
@@ -476,6 +517,41 @@
         <!-- Unlocked Admin Content (AI Engine, API Keys & Cost Calculator) -->
         <div id="admin-unlocked-content" style="display: flex; flex-direction: column; gap: 1.75rem;">
 
+          <!-- App State: Test State 1 / Test State 2 / Production -->
+          <div class="glass-card" id="app-state-card">
+            <h2 class="card-title" style="margin-bottom: 0.4rem;">
+              App State &amp; Testing Mode
+              <svg viewBox="0 0 24 24">
+                <path d="M9 2v6L4 18a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3L15 8V2" />
+                <line x1="8" y1="2" x2="16" y2="2" />
+              </svg>
+            </h2>
+            <p style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 1rem;">
+              Controls the type of testing this device runs. Switching states clears the live sermon stream.
+            </p>
+            <div class="app-state-options" role="radiogroup" aria-label="App state">
+              <label class="app-state-option" data-state="test1">
+                <input type="radio" name="app-state" value="test1" onchange="setAppState(this.value)">
+                <span class="app-state-option-title">Test State 1</span>
+                <span class="app-state-option-desc">Test dialogue from the test files. Mocked translation &amp; TTS: no live
+                  API calls, no API keys used. Demo Audio &amp; Test Dialogue replay on.</span>
+              </label>
+              <label class="app-state-option" data-state="test2">
+                <input type="radio" name="app-state" value="test2" onchange="setAppState(this.value)">
+                <span class="app-state-option-title">Test State 2</span>
+                <span class="app-state-option-desc">Live API testing with real translation &amp; TTS services. Test
+                  dialogue scripts and functions off.</span>
+              </label>
+              <label class="app-state-option" data-state="production">
+                <input type="radio" name="app-state" value="production" onchange="setAppState(this.value)">
+                <span class="app-state-option-title">Production</span>
+                <span class="app-state-option-desc">Live service with real translation &amp; TTS services. Test dialogue
+                  scripts and functions off.</span>
+              </label>
+            </div>
+            <p class="app-state-session-note" id="app-state-session-note" hidden></p>
+          </div>
+
           <!-- AI Translation & STT Model Selection Card (Moved from Pastor Dashboard) -->
           <div class="glass-card">
             <h2 class="card-title">
@@ -490,11 +566,11 @@
                 <div class="form-group">
                   <label class="form-label">Translation Model</label>
                   <select class="form-select" id="translation-model-select" onchange="onModelChange()">
-                    <option value="gemini-flash" selected>✨ Gemini 3.6 Flash + 3.5 Flash-Lite (Parallel Speed-First)
+                    <option value="gemini-flash" selected>Gemini 3.6 Flash + 3.5 Flash-Lite (Parallel Speed-First)
                     </option>
-                    <option value="deepl-api">🌐 DeepL Translate API (High Precision)</option>
-                    <option value="gpt4o-mini">🧠 OpenAI GPT-4o-mini (Deep Reasoning)</option>
-                    <option value="offline-fast">⚡ Offline Native / Dictionary</option>
+                    <option value="deepl-api">DeepL Translate API (High Precision)</option>
+                    <option value="gpt4o-mini">OpenAI GPT-4o-mini (Deep Reasoning)</option>
+                    <option value="offline-fast">Offline Native / Dictionary</option>
                   </select>
                   <p style="font-size: 0.75rem; color: var(--accent-teal); margin-top: 0.3rem;" id="model-desc">
                     Recommended: Parallel Gemini 3.6 Flash + 3.5 Flash-Lite race for maximum speed and theological
@@ -505,9 +581,9 @@
                 <div class="form-group" style="margin-bottom: 0;">
                   <label class="form-label">Speech-to-Text (STT) Model</label>
                   <select class="form-select" id="stt-model-select">
-                    <option value="web-speech" selected>🎙️ Browser Web Speech API (Free Native)</option>
-                    <option value="groq-whisper">⚡ Groq Whisper Large v3 (Noise Filter)</option>
-                    <option value="openai-whisper">🎧 OpenAI Whisper-1</option>
+                    <option value="web-speech" selected>Browser Web Speech API (Free Native)</option>
+                    <option value="groq-whisper">Groq Whisper Large v3 (Noise Filter)</option>
+                    <option value="openai-whisper">OpenAI Whisper-1</option>
                   </select>
                 </div>
               </div>
@@ -519,7 +595,7 @@
                     style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
                     <label class="form-label" style="margin-bottom: 0;">API Key (Optional for Live API)</label>
                     <button class="btn-copy" style="padding: 0.15rem 0.5rem; font-size: 0.7rem;"
-                      onclick="toggleApiKeyVisibility()">👁️ Show/Hide</button>
+                      onclick="toggleApiKeyVisibility()">Show/Hide</button>
                   </div>
                   <input type="password" class="form-input" id="api-key-input"
                     placeholder="Paste Gemini / DeepL / OpenAI Key" onchange="saveApiKey(this.value)">
@@ -531,10 +607,10 @@
                 <div class="form-group" style="margin-bottom: 0;">
                   <label class="form-label">Voice &amp; TTS Engine</label>
                   <select class="form-select" id="voice-model-select" onchange="onVoiceModelChange(this.value)">
-                    <option value="gemini-live" selected>✨ Google Gemini / Cloud TTS API</option>
-                    <option value="gcloud-neural">☁️ Google Cloud Neural2 TTS API</option>
-                    <option value="elevenlabs-accent">🎙️ ElevenLabs Spanish Accent</option>
-                    <option value="browser-native">🔊 Native Browser Speech Engine</option>
+                    <option value="gemini-live" selected>Google Gemini / Cloud TTS API</option>
+                    <option value="gcloud-neural">Google Cloud Neural2 TTS API</option>
+                    <option value="elevenlabs-accent">ElevenLabs Spanish Accent</option>
+                    <option value="browser-native">Native Browser Speech Engine</option>
                   </select>
                 </div>
               </div>
@@ -552,7 +628,7 @@
                   placeholder="Enter sermon phrase to test TTS API...">
                 <button class="action-btn" id="btn-admin-tts-test" onclick="runLiveTTSTest('admin')"
                   style="border-color: rgba(99, 102, 241, 0.4); color: var(--primary-light); white-space: nowrap;">
-                  🔊 Test TTS API
+                  Test TTS API
                 </button>
               </div>
               <div style="display: flex; align-items: center; gap: 0.6rem;">
@@ -569,7 +645,7 @@
                   <div style="font-size: 0.9rem; font-weight: 700; color: var(--text-primary);">Audio Channel &amp; Device Routing</div>
                   <div style="font-size: 0.75rem; color: var(--text-secondary);">Isolate translated audio on a separate output device or stereo channel so it never commingles with the sermon mic input.</div>
                 </div>
-                <button class="btn-copy" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="refreshAudioOutputDevices()">🔄 Refresh Devices</button>
+                <button class="btn-copy" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="refreshAudioOutputDevices()">Refresh Devices</button>
               </div>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem; align-items: end;">
                 <div class="form-group" style="margin-bottom: 0;">
@@ -602,7 +678,7 @@
             <div class="glass-card">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
                 <div>
-                  <h3 class="card-title" style="margin-bottom: 0.2rem;">✨ Google Gemini API</h3>
+                  <h3 class="card-title" style="margin-bottom: 0.2rem;">Google Gemini API</h3>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">Translates sermon text with biblical
                     prompt context & powers Gemini Multimodal Live voice API.</p>
                 </div>
@@ -626,8 +702,8 @@
                   Key ↗</a>
                 <div style="display: flex; gap: 0.4rem;">
                   <button class="action-btn" onclick="runLiveTTSTest('admin')"
-                    style="border-color: rgba(20, 184, 166, 0.4); color: var(--accent-teal);">🔊 Test TTS Voice</button>
-                  <button class="action-btn" onclick="testApiKey('gemini')">⚡ Test Connection</button>
+                    style="border-color: rgba(20, 184, 166, 0.4); color: var(--accent-teal);">Test TTS Voice</button>
+                  <button class="action-btn" onclick="testApiKey('gemini')">Test Connection</button>
                 </div>
               </div>
               <div id="admin-tts-test-status"
@@ -638,7 +714,7 @@
             <div class="glass-card">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
                 <div>
-                  <h3 class="card-title" style="margin-bottom: 0.2rem;">⚡ Groq Cloud API</h3>
+                  <h3 class="card-title" style="margin-bottom: 0.2rem;">Groq Cloud API</h3>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">Powers Groq Whisper Large v3 sub-second
                     speech recognition with background noise cancellation.</p>
                 </div>
@@ -658,7 +734,7 @@
               <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
                 <a href="https://console.groq.com/keys" target="_blank"
                   style="font-size: 0.775rem; color: var(--primary-light); text-decoration: none;">Get Groq Key ↗</a>
-                <button class="action-btn" onclick="testApiKey('groq')">⚡ Test Connection</button>
+                <button class="action-btn" onclick="testApiKey('groq')">Test Connection</button>
               </div>
             </div>
 
@@ -666,7 +742,7 @@
             <div class="glass-card">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
                 <div>
-                  <h3 class="card-title" style="margin-bottom: 0.2rem;">🌐 DeepL Translate API</h3>
+                  <h3 class="card-title" style="margin-bottom: 0.2rem;">DeepL Translate API</h3>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">High-precision natural language
                     translation (500,000 free characters / month).</p>
                 </div>
@@ -687,7 +763,7 @@
                 <a href="https://www.deepl.com/pro-api" target="_blank"
                   style="font-size: 0.775rem; color: var(--primary-light); text-decoration: none;">Get DeepL API Key
                   ↗</a>
-                <button class="action-btn" onclick="testApiKey('deepl')">⚡ Test Connection</button>
+                <button class="action-btn" onclick="testApiKey('deepl')">Test Connection</button>
               </div>
             </div>
 
@@ -695,7 +771,7 @@
             <div class="glass-card">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
                 <div>
-                  <h3 class="card-title" style="margin-bottom: 0.2rem;">🎙️ ElevenLabs Voice API</h3>
+                  <h3 class="card-title" style="margin-bottom: 0.2rem;">ElevenLabs Voice API</h3>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">Hyper-realistic accent voice synthesis &
                     custom pastor voice cloning.</p>
                 </div>
@@ -716,7 +792,7 @@
                 <a href="https://elevenlabs.io/" target="_blank"
                   style="font-size: 0.775rem; color: var(--primary-light); text-decoration: none;">Get ElevenLabs Key
                   ↗</a>
-                <button class="action-btn" onclick="testApiKey('elevenlabs')">⚡ Test Connection</button>
+                <button class="action-btn" onclick="testApiKey('elevenlabs')">Test Connection</button>
               </div>
             </div>
 
@@ -724,7 +800,7 @@
             <div class="glass-card">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
                 <div>
-                  <h3 class="card-title" style="margin-bottom: 0.2rem;">🧠 OpenAI API</h3>
+                  <h3 class="card-title" style="margin-bottom: 0.2rem;">OpenAI API</h3>
                   <p style="font-size: 0.8rem; color: var(--text-secondary);">Powers GPT-4o-mini translation reasoning &
                     OpenAI Whisper STT.</p>
                 </div>
@@ -744,13 +820,13 @@
               <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
                 <a href="https://platform.openai.com/api-keys" target="_blank"
                   style="font-size: 0.775rem; color: var(--primary-light); text-decoration: none;">Get OpenAI Key ↗</a>
-                <button class="action-btn" onclick="testApiKey('openai')">⚡ Test Connection</button>
+                <button class="action-btn" onclick="testApiKey('openai')">Test Connection</button>
               </div>
             </div>
 
             <!-- 6. General Admin & Security Settings Card -->
             <div class="glass-card">
-              <h3 class="card-title">⚙️ Admin Security & PIN</h3>
+              <h3 class="card-title">Admin Security & PIN</h3>
 
               <div class="form-group">
                 <label class="form-label">Change Admin Access PIN</label>
@@ -760,10 +836,10 @@
               <div style="margin-top: 1.5rem; display: flex; gap: 0.5rem; flex-wrap: wrap;">
                 <button class="action-btn" onclick="clearAllAdminKeys()"
                   style="color: var(--accent-rose); border-color: rgba(244, 63, 94, 0.3);">
-                  🗑️ Clear All Keys
+                  Clear All Keys
                 </button>
                 <button class="action-btn" onclick="testAllConnections()">
-                  ⚡ Test All Connections
+                  Test All Connections
                 </button>
               </div>
             </div>
@@ -885,6 +961,16 @@
     </section>
 
   </main>
+
+  <!-- Test State 1 floating dock: Test Dialogue replay controls from any view -->
+  <div class="test-dialogue-dock" id="test-dialogue-dock" data-app-state-only="test1" hidden>
+    <span class="test-dialogue-dock-title">🧪 TEST STATE 1</span>
+    <button type="button" id="btn-test-dialogue-dock-play" onclick="toggleTestDialoguePlayback()" aria-pressed="false"
+      disabled>▶ Play</button>
+    <button type="button" id="btn-test-dialogue-dock-step" onclick="stepTestDialogue()" title="Send the next scripted line"
+      disabled>⏭ Next</button>
+    <span class="test-dialogue-dock-progress" id="test-dialogue-dock-progress">—</span>
+  </div>
 
   <script src="app.js"></script>
 </body>

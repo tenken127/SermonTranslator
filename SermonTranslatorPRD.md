@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD): Sermon Translator Web Application
 
-**Document Version:** `v2.0`  
-**Last Updated:** `2026-11-11`  
+**Document Version:** `v2.1`  
+**Last Updated:** `2026-12-04`  
 **Status:** Active Specification (Tracked under Version Control)
 
 ## Document Version Control & Revision History
@@ -11,7 +11,8 @@
 | **v1.0** | 2026-09-27 | Initial PRD release: Core real-time speech-to-text (STT), multi-language theological translation, Speaker Console, Congregation Listener View, and Church Cost Calculator. |
 | **v1.1** | 2026-09-29 | Added Admin Control Panel (`#view-admin`) for multi-provider API key management, client-side key obfuscation, basic PIN lock, and connection testing. |
 | **v1.2** | 2026-11-10 | Added live Google Gemini 2.5 Flash TTS (`gemini-2.5-flash-preview-tts`) and Google Cloud Neural2 TTS voice persona synthesis, interactive TTS testing controls, and strict `.env`-only secret isolation (prohibiting API keys or PII in `app.js`, `index.html`, or auxiliary code files). |
-| **v2.0** | 2026-11-11 | **Current Release:** Added mandatory **Admin View Authentication & Permission Security** (locked-by-default access gate, Role-Based Access Control, session timeout, failed-attempt lockout) and the **AI Model Performance & Metrics Dashboard** in Admin View to track STT, Translation, and TTS model latency, token/character usage, success/fallback rates, and provider benchmarks. |
+| **v2.0** | 2026-11-11 | Added mandatory **Admin View Authentication & Permission Security** (locked-by-default access gate, Role-Based Access Control, session timeout, failed-attempt lockout) and the **AI Model Performance & Metrics Dashboard** in Admin View to track STT, Translation, and TTS model latency, token/character usage, success/fallback rates, and provider benchmarks. |
+| **v2.1** | 2026-12-04 | **Current Release (Phase 2):** Added **App States** (§4.9): Test State 1, Test State 2 and Production control the type of testing. Test State 1 (developed this round) runs the Test dialogue from the test files with mocked translation & TTS and no live API calls. Test State 2 and Production use live API/TTS services with the Test dialogue scripts and functions turned off. |
 
 ---
 
@@ -167,6 +168,22 @@ To give church technical teams visibility into AI translation accuracy, responsi
 - **Model Comparison Table & Metrics Export:**
   - Side-by-side performance breakdown table in `#view-admin` comparing active models by average latency, success rate, token/character volume, and estimated session cost, with controls to **Reset Session Metrics** or **Export Metrics Report (CSV / JSON)**.
 
+### 4.9 App States: Test State 1, Test State 2 & Production (Added in v2.1)
+A single app state, set in the Admin View (`#view-admin` → **App State & Testing Mode**), controls the type of testing the app supports:
+
+| State | Translation & TTS | Test dialogue scripts & functions |
+| :--- | :--- | :--- |
+| **Test State 1** | Mocked by the Test State 1 harness (`tests/mock_client.js`); no live API calls; real API keys never used | On: Test Dialogue replay, Demo Audio |
+| **Test State 2** | Live API services | Off |
+| **Production** (default) | Live API services | Off |
+
+- **Persistence & scope:** Saved per device (`localStorage`) and synced to every open tab of the app. Pages opened from the mock server with `?mock=1` start in Test State 1 for that page only, without changing the saved state.
+- **Clean switch:** Changing state stops Test Dialogue replay and TTS, clears translation caches, and clears the live sermon stream and transcript (after confirmation when content is on screen).
+- **Test State 1: Test Dialogue:** Pastor Dashboard panel plus a floating dock visible in every view. The scripted sermon (`tests/sermon_dialogue.py`, 295 lines) is played through the live pipeline with Play/Pause, speed (1×–8×), Next Line, Restart, Jump to line, and Load Sermon Context. The panel shows the last line sent with its expected translation and previews the next line.
+- **Test dialogue source:** Live from `sermon_dialogue.py` via the mock server, or from the generated copy `tests/sermon_dialogue.json` on any static server (`node app.js`, `python3 -m http.server`). A unit test keeps the two in sync.
+- **No live APIs in Test State 1:** All translation and TTS provider requests pass through one gate (`liveApiFetch`). In Test State 1 they are answered by the harness mocks, other live-API hosts are blocked, and Admin connection tests are disabled. If the test files are missing, the app uses its offline engine and calls no API.
+- **Deployment safety:** `tests/` is gitignored and not deployed. Production never loads the harness, and test-only controls are hidden in the markup until the app state reveals them.
+
 ---
 
 ## 5. System Architecture Diagram
@@ -209,4 +226,5 @@ flowchart TD
 - **Phase 1 (Working Demo - Completed):** Single-page web application featuring live browser STT, instant multi-language translation, Speaker View, Listener UI with QR code sharing, font controls, TTS audio synthesis, and an interactive cost calculator.
 - **Phase 1.5 (Admin & Live TTS API Integration - Completed):** Multi-provider API key management, live Google Gemini 2.5 Flash TTS & Cloud Neural2 TTS audio synthesis with voice personas, and strict `.env`-only secret isolation.
 - **Phase 2 (Security & Telemetry MVP - Current Requirement v2.0):** Mandatory Admin View authentication & RBAC permission enforcement (locked by default with inactivity auto-lock) and the embedded **AI Model Performance & Metrics Dashboard** in `#view-admin`.
+  - **Phase 2 app states (v2.1):** Test State 1 (Test dialogue, mocked services), Test State 2 and Production (live API/TTS services, Test dialogue off). This round develops Test State 1. Test State 2 currently matches Production and will gain live-API testing features next.
 - **Phase 3 (Production Scale):** Integration with Groq Whisper API for noisier sanctuary environments, Firebase Realtime DB for multi-device network syncing, custom church branding, and automated sermon summary generation.

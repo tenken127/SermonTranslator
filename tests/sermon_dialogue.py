@@ -3899,4 +3899,16 @@ def to_json() -> str:
 
 
 if __name__ == "__main__":
-    print(to_json())
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Export prescripted sermon dialogue")
+    parser.add_argument("--write-json", action="store_true", help="Write tests/sermon_dialogue.json")
+    args = parser.parse_args()
+    payload = to_json()
+    if args.write_json:
+        out_path = Path(__file__).resolve().parent / "sermon_dialogue.json"
+        out_path.write_text(payload + "\n", encoding="utf-8")
+        print("Wrote {}".format(out_path))
+    else:
+        print(payload)

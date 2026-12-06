@@ -935,3 +935,640 @@ body.theme-high-contrast .subtitle-line.latest {
 .audience-member-page.active {
   display: flex;
 }
+
+/* One-line "Awaiting live stream" prompt in audience translation spaces (removed when the first line arrives) */
+.stream-awaiting-prompt {
+  padding: 0.85rem 1.1rem;
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   Additional Audience Member pages — lighter "sky blue" palette
+   Scoped to #audience-extra-pages (member pages only) and member tabs, so the
+   Base Audience page keeps the original indigo color scheme untouched.
+   ========================================================================== */
+#audience-extra-pages .audience-member-page {
+  --member-accent-rgb: 56, 189, 248;           /* sky-400 */
+  --member-accent: #38bdf8;
+  --member-accent-light: #7dd3fc;              /* sky-300 */
+  --member-text: #bae6fd;                      /* sky-200: translated subtitle text */
+  --member-surface: rgba(56, 189, 248, 0.10);
+  --member-surface-strong: rgba(56, 189, 248, 0.16);
+  --member-border: rgba(125, 211, 252, 0.38);
+  --member-stream-bg: rgba(14, 38, 62, 0.85);  /* lighter, bluer than base rgba(10, 14, 23) */
+
+  /* Re-point shared tokens inside member pages (drives slider accent-color, hover, focus) */
+  --primary: var(--member-accent);
+  --primary-light: var(--member-accent-light);
+  --border-glow: rgba(125, 211, 252, 0.55);
+}
+
+#audience-extra-pages .listener-top-bar,
+#audience-extra-pages .glass-card {
+  background: linear-gradient(180deg, var(--member-surface-strong), var(--member-surface)), var(--bg-card);
+  border-color: var(--member-border);
+}
+
+#audience-extra-pages .live-stream-box {
+  background: var(--member-stream-bg);
+  border-color: var(--member-border);
+}
+
+#audience-extra-pages .speech-block {
+  background: rgba(var(--member-accent-rgb), 0.06);
+  border-left-color: var(--member-accent-light);
+}
+
+#audience-extra-pages .speech-translation {
+  color: var(--member-text);
+  background: rgba(var(--member-accent-rgb), 0.14);
+}
+
+/* Model badge has an inline indigo background set in JS; override for member pages only */
+#audience-extra-pages .badge-tag {
+  background: rgba(var(--member-accent-rgb), 0.18) !important;
+  border-color: rgba(var(--member-accent-rgb), 0.4);
+  color: var(--member-accent-light);
+}
+
+#audience-extra-pages .form-select {
+  border-color: var(--member-border);
+  background-color: rgba(var(--member-accent-rgb), 0.08);
+}
+
+#audience-extra-pages .form-select:focus {
+  border-color: var(--member-accent);
+  box-shadow: 0 0 0 3px rgba(var(--member-accent-rgb), 0.25);
+}
+
+#audience-extra-pages .control-btn {
+  border-color: var(--member-border);
+}
+
+#audience-extra-pages .control-btn:hover {
+  background: var(--member-accent);
+  border-color: var(--member-accent);
+  color: #0c1a2b;
+}
+
+#audience-extra-pages .btn-copy {
+  border-color: var(--member-border);
+  background: rgba(var(--member-accent-rgb), 0.12);
+}
+
+#audience-extra-pages .btn-copy:hover {
+  background: rgba(var(--member-accent-rgb), 0.24);
+}
+
+/* Member tabs pick up the same light blue so each tab visibly links to its page (Base tab unchanged) */
+#audience-member-tabs .audience-tab-btn:not(#audience-tab-base) {
+  border-color: rgba(125, 211, 252, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+  color: #bae6fd;
+}
+
+#audience-member-tabs .audience-tab-btn:not(#audience-tab-base):hover {
+  border-color: #7dd3fc;
+  color: #e0f2fe;
+}
+
+#audience-member-tabs .audience-tab-btn:not(#audience-tab-base).active {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: #38bdf8;
+  color: #f0f9ff;
+}
+
+/* --- Theme-specific member palettes (keep contrast readable) --- */
+body.theme-light #audience-extra-pages .audience-member-page {
+  --member-accent-rgb: 14, 165, 233;           /* sky-500 */
+  --member-accent: #0284c7;                    /* sky-600 */
+  --member-accent-light: #0ea5e9;
+  --member-text: #075985;                      /* sky-800 on light backgrounds */
+  --member-surface: rgba(14, 165, 233, 0.06);
+  --member-surface-strong: rgba(14, 165, 233, 0.12);
+  --member-border: rgba(14, 165, 233, 0.35);
+  --member-stream-bg: #f0f9ff;                 /* sky-50 */
+  --border-glow: rgba(14, 165, 233, 0.5);
+}
+
+body.theme-light #audience-extra-pages .control-btn:hover {
+  color: #ffffff;
+}
+
+body.theme-light #audience-member-tabs .audience-tab-btn:not(#audience-tab-base) {
+  border-color: rgba(14, 165, 233, 0.35);
+  background: rgba(14, 165, 233, 0.08);
+  color: #0369a1;
+}
+
+body.theme-light #audience-member-tabs .audience-tab-btn:not(#audience-tab-base):hover {
+  border-color: #0ea5e9;
+  color: #075985;
+}
+
+body.theme-light #audience-member-tabs .audience-tab-btn:not(#audience-tab-base).active {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
+body.theme-high-contrast #audience-extra-pages .audience-member-page {
+  --member-text: #e0f2fe;                      /* near-white blue for maximum contrast */
+  --member-surface: rgba(56, 189, 248, 0.08);
+  --member-surface-strong: rgba(56, 189, 248, 0.12);
+  --member-border: #7dd3fc;
+  --member-stream-bg: #04121f;
+}
+
+/* ==========================================================================
+   Pop-out audience windows (member pages only)
+   ========================================================================== */
+.member-window-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+/* Pop Out is shown while docked; Return is shown while popped out */
+.audience-member-page .show-when-popped { display: none; }
+.audience-member-page.is-popped-out .show-when-popped { display: inline-flex; }
+.audience-member-page.is-popped-out .hide-when-popped { display: none; }
+
+#audience-extra-pages .btn-copy.show-when-popped {
+  background: rgba(var(--member-accent-rgb), 0.28);
+  border-color: var(--member-accent);
+}
+
+.popout-status {
+  font-size: 0.8rem;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.75rem;
+}
+
+/* Placeholder card kept in the main Audience View while a member page is popped out */
+.popout-placeholder-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.5rem;
+}
+
+.popout-placeholder-icon {
+  font-size: 2rem;
+  line-height: 1;
+  color: var(--member-accent-light, var(--primary-light));
+}
+
+.popout-placeholder-card h2 {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  color: var(--text-primary);
+}
+
+.popout-placeholder-card p {
+  max-width: 520px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.popout-placeholder-actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.audience-tab-popout-marker {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+body.theme-light .audience-tab-popout-marker {
+  color: #0284c7;
+}
+
+/* Pop-out window shell */
+body.popout-body {
+  padding: 1.25rem;
+}
+
+.popout-shell .listener-layout {
+  width: 100%;
+}
+
+.popout-banner {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  padding: 0.35rem 0.25rem;
+}
+
+.popout-shell .live-stream-box {
+  max-height: calc(100vh - 330px);
+  min-height: 320px;
+}
+
+/* ==========================================================================
+   App States (Test State 1 / Test State 2 / Production)
+   ========================================================================== */
+
+/* State-only elements use the hidden attribute; keep it authoritative over component display rules */
+[hidden] {
+  display: none !important;
+}
+
+.header-status-group {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.app-state-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: var(--radius-full);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
+html[data-app-state="test2"] .app-state-badge {
+  background: rgba(168, 85, 247, 0.14);
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #c084fc;
+}
+
+/* Admin: App State selector */
+.app-state-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.75rem;
+}
+
+.app-state-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.6rem;
+  align-items: center;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.app-state-option:hover {
+  border-color: var(--border-glow);
+}
+
+.app-state-option input {
+  accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.app-state-option-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.app-state-option-desc {
+  grid-column: 2;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.app-state-option:has(input:checked) {
+  border-color: var(--primary);
+  background: rgba(99, 102, 241, 0.14);
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.35);
+}
+
+.app-state-session-note {
+  margin-top: 0.75rem;
+  font-size: 0.78rem;
+  color: #fbbf24;
+}
+
+/* Pastor Dashboard: Test Dialogue panel (Test State 1) */
+.test-dialogue-panel {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.test-state-tag {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.test-dialogue-status {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.75rem;
+}
+
+.test-dialogue-status.is-error {
+  color: var(--accent-rose);
+}
+
+.test-dialogue-heading {
+  margin-bottom: 0.6rem;
+}
+
+.test-dialogue-title {
+  font-weight: 700;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+}
+
+.test-dialogue-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.test-dialogue-progress {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.test-dialogue-progress-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--accent-amber), var(--primary-light));
+  transition: width var(--transition-normal);
+}
+
+.test-dialogue-progress-label {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin: 0.35rem 0 0.75rem;
+}
+
+.test-dialogue-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.test-dialogue-controls .action-btn:disabled,
+.test-dialogue-dock button:disabled,
+.test-dialogue-panel .btn-copy:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.test-dialogue-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.test-dialogue-primary:hover:not(:disabled) {
+  background: var(--primary-dark);
+  color: #ffffff;
+}
+
+.test-dialogue-settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.test-dialogue-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.test-dialogue-field .form-select,
+.test-dialogue-field .form-input {
+  padding: 0.4rem 0.6rem;
+  font-size: 0.82rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.test-dialogue-jump {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.test-dialogue-line {
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-color);
+  margin-top: 0.5rem;
+}
+
+.test-dialogue-line-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.test-dialogue-line-source {
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  margin-top: 0.15rem;
+}
+
+.test-dialogue-line-expected {
+  font-size: 0.8rem;
+  color: var(--primary-light);
+  margin-top: 0.2rem;
+}
+
+.test-dialogue-line-expected:empty {
+  display: none;
+}
+
+/* Floating Test State 1 dock (visible from every view) */
+.test-dialogue-dock {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #e2e8f0;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.test-dialogue-dock-title {
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.test-dialogue-dock button {
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.test-dialogue-dock button:first-of-type {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+  color: #ffffff;
+}
+
+.test-dialogue-dock-progress {
+  color: #94a3b8;
+  min-width: 56px;
+}
+
+@media (max-width: 900px) {
+  /* Narrow screens: let the status group wrap instead of pushing the header off-screen */
+  .app-header {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .header-status-group .app-state-badge {
+    font-size: 0.7rem;
+    padding: 0.25rem 0.6rem;
+  }
+}
+
+/* ==========================================================================
+   Legible language dropdowns: Audience View (language & persona) and
+   Pastor Dashboard (Spoken Language input & Primary Target Language output, and
+   the Test Dialogue Speed selector shown in Test State 1)
+   The open option list is drawn by the browser. With the select's translucent background it
+   fell back to a light surface behind near-white text, making options unreadable. These
+   dropdowns get opaque, theme-aware colours (all pairs meet WCAG AA 4.5:1 or better)
+   and a matching color-scheme so the browser's own list surface follows the theme.
+   ========================================================================== */
+:root {
+  --dropdown-scheme: dark;
+  --dropdown-bg: #111827;
+  --dropdown-text: #f8fafc;
+  --dropdown-group-text: #a5b4fc;
+  --dropdown-selected-bg: #4f46e5;
+  --dropdown-selected-text: #ffffff;
+}
+
+body.theme-warm {
+  --dropdown-bg: #292524;
+  --dropdown-text: #fef3c7;
+  --dropdown-group-text: #fcd34d;
+  --dropdown-selected-bg: #b45309;
+}
+
+body.theme-light {
+  --dropdown-scheme: light;
+  --dropdown-bg: #ffffff;
+  --dropdown-text: #0f172a;
+  --dropdown-group-text: #4338ca;
+  --dropdown-selected-bg: #e0e7ff;
+  --dropdown-selected-text: #1e1b4b;
+}
+
+body.theme-high-contrast {
+  --dropdown-bg: #000000;
+  --dropdown-text: #ffffff;
+  --dropdown-group-text: #ffff00;
+  --dropdown-selected-bg: #ffff00;
+  --dropdown-selected-text: #000000;
+}
+
+/* Member pages keep their sky-blue identity */
+#audience-extra-pages .audience-member-page {
+  --dropdown-bg: #0c1a2b;
+  --dropdown-text: #f0f9ff;
+  --dropdown-group-text: #7dd3fc;
+  --dropdown-selected-bg: #0369a1;
+  --dropdown-selected-text: #ffffff;
+}
+
+body.theme-light #audience-extra-pages .audience-member-page {
+  --dropdown-bg: #ffffff;
+  --dropdown-text: #0c4a6e;
+  --dropdown-group-text: #0369a1;
+  --dropdown-selected-bg: #e0f2fe;
+  --dropdown-selected-text: #0c4a6e;
+}
+
+body.theme-high-contrast #audience-extra-pages .audience-member-page {
+  --dropdown-bg: #000000;
+  --dropdown-text: #ffffff;
+  --dropdown-group-text: #7dd3fc;
+  --dropdown-selected-bg: #7dd3fc;
+  --dropdown-selected-text: #000000;
+}
+
+.listener-top-bar .form-select,
+#audience-extra-pages .listener-top-bar .form-select,
+#input-language,
+#primary-target-lang,
+#test-dialogue-speed {
+  color-scheme: var(--dropdown-scheme);
+  background-color: var(--dropdown-bg);
+  color: var(--dropdown-text);
+}
+
+.listener-top-bar .form-select option,
+#input-language option,
+#primary-target-lang option,
+#test-dialogue-speed option {
+  background-color: var(--dropdown-bg);
+  color: var(--dropdown-text);
+  font-weight: 500;
+}
+
+.listener-top-bar .form-select optgroup {
+  background-color: var(--dropdown-bg);
+  color: var(--dropdown-group-text);
+  font-weight: 700;
+  font-style: normal;
+}
+
+.listener-top-bar .form-select option:checked,
+#input-language option:checked,
+#primary-target-lang option:checked,
+#test-dialogue-speed option:checked {
+  background-color: var(--dropdown-selected-bg);
+  color: var(--dropdown-selected-text);
+}
